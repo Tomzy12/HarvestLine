@@ -153,6 +153,34 @@ export default function App() {
     }, 4500);
   }, []);
 
+  // Sync canonical & OpenGraph URLs dynamically for search engines & link previews
+  useEffect(() => {
+    const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
+    let canonicalLink = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonicalLink) {
+      canonicalLink = document.createElement('link');
+      canonicalLink.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonicalLink);
+    }
+    canonicalLink.setAttribute('href', canonicalUrl);
+
+    let ogUrlMeta = document.querySelector<HTMLMetaElement>('meta[property="og:url"]');
+    if (!ogUrlMeta) {
+      ogUrlMeta = document.createElement('meta');
+      ogUrlMeta.setAttribute('property', 'og:url');
+      document.head.appendChild(ogUrlMeta);
+    }
+    ogUrlMeta.setAttribute('content', canonicalUrl);
+
+    const absoluteImageUrl = `${window.location.origin}/src/assets/images/hero_farm_harvest_1797587906719.jpg`;
+    document
+      .querySelector<HTMLMetaElement>('meta[property="og:image"]')
+      ?.setAttribute('content', absoluteImageUrl);
+    document
+      .querySelector<HTMLMetaElement>('meta[name="twitter:image"]')
+      ?.setAttribute('content', absoluteImageUrl);
+  }, []);
+
   // Persist local preferences & offline state
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.lowBandwidth, JSON.stringify(lowBandwidth));
