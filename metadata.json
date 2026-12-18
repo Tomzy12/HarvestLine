@@ -1,0 +1,6 @@
+{
+  "name": "HarvestLine",
+  "description": "Direct farm produce marketplace with quick online ordering, delivery coordination, low-bandwidth mobile mode, and offline SMS ordering.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

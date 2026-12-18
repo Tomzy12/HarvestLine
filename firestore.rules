@@ -1,0 +1,297 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // 3. Entity Validation Blueprints (No existing() or diff() inside)
+    function isValidUserPublic(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'district', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'farmName', 'district', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && (!('farmName' in data) || (data.farmName is string && data.farmName.size() <= 100))
+        && data.district is string && data.district.size() >= 1 && data.district.size() <= 80
+        && data.role in ['buyer', 'farmer', 'both']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserContact(data) {
+      return data.keys().hasAll(['uid', 'phone', 'defaultLandmark', 'smsOptIn', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'phone', 'defaultLandmark', 'smsOptIn', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 24
+        && data.phone.matches('^[+0-9\\s\\-()]{7,24}$')
+        && data.defaultLandmark is string && data.defaultLandmark.size() >= 2 && data.defaultLandmark.size() <= 160
+        && data.smsOptIn is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidListing(data) {
+      return data.keys().hasAll([
+          'farmerId', 'farmerName', 'farmName', 'district', 'shortcode',
+          'title', 'category', 'unit', 'pricePerUnit', 'availableQty',
+          'minOrderQty', 'harvestLabel', 'deliveryModes', 'imageKey',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'farmerId', 'farmerName', 'farmName', 'district', 'shortcode',
+          'title', 'description', 'category', 'unit', 'pricePerUnit', 'availableQty',
+          'minOrderQty', 'harvestLabel', 'deliveryModes', 'imageKey',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.farmerId)
+        && data.farmerName is string && data.farmerName.size() >= 2 && data.farmerName.size() <= 80
+        && data.farmName is string && data.farmName.size() >= 2 && data.farmName.size() <= 100
+        && data.district is string && data.district.size() >= 2 && data.district.size() <= 80
+        && data.shortcode is string && data.shortcode.size() >= 3 && data.shortcode.size() <= 10
+        && data.shortcode.matches('^[A-Z0-9]{3,10}$')
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 80
+        && (!('description' in data) || (data.description is string && data.description.size() <= 400))
+        && data.category in ['Vegetables', 'Grains', 'Fruits', 'Tubers', 'Legumes', 'Dairy & Eggs']
+        && data.unit in ['kg', 'crate', 'sack', 'liter', 'bunch']
+        && data.pricePerUnit is number && data.pricePerUnit > 0 && data.pricePerUnit <= 10000000
+        && data.availableQty is number && data.availableQty >= 0 && data.availableQty <= 1000000
+        && data.minOrderQty is number && data.minOrderQty >= 1 && data.minOrderQty <= 10000
+        && data.harvestLabel is string && data.harvestLabel.size() >= 2 && data.harvestLabel.size() <= 40
+        && data.deliveryModes is string && data.deliveryModes.size() >= 3 && data.deliveryModes.size() <= 120
+        && data.imageKey is string && data.imageKey.size() >= 2 && data.imageKey.size() <= 40
+        && data.status in ['active', 'paused']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderItem(item) {
+      return item is map
+        && item.keys().hasAll(['listingId', 'title', 'unit', 'quantity', 'unitPrice'])
+        && item.keys().hasOnly(['listingId', 'title', 'unit', 'quantity', 'unitPrice'])
+        && isValidId(item.listingId)
+        && item.title is string && item.title.size() >= 2 && item.title.size() <= 80
+        && item.unit in ['kg', 'crate', 'sack', 'liter', 'bunch']
+        && item.quantity is number && item.quantity >= 1 && item.quantity <= 100000
+        && item.unitPrice is number && item.unitPrice > 0 && item.unitPrice <= 10000000;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'orderCode', 'buyerId', 'buyerName', 'farmerId', 'farmName',
+          'items', 'summaryText', 'totalAmount', 'deliveryMode',
+          'deliveryLandmark', 'paymentMethod', 'channel', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderCode', 'buyerId', 'buyerName', 'farmerId', 'farmName',
+          'items', 'summaryText', 'totalAmount', 'deliveryMode',
+          'deliveryLandmark', 'paymentMethod', 'paymentStatus',
+          'paymentReference', 'payerHint', 'channel', 'status',
+          'deliveryNote', 'createdAt', 'updatedAt'
+        ])
+        && data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 24
+        && data.orderCode.matches('^[A-Z0-9\\-]+$')
+        && isValidId(data.buyerId)
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 80
+        && isValidId(data.farmerId)
+        && data.farmName is string && data.farmName.size() >= 2 && data.farmName.size() <= 100
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 10
+        && isValidOrderItem(data.items[0])
+        && data.summaryText is string && data.summaryText.size() >= 3 && data.summaryText.size() <= 180
+        && data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 100000000
+        && data.deliveryMode in ['Farm Pickup', 'Regional Courier', 'Market Hub Drop-off']
+        && data.deliveryLandmark is string && data.deliveryLandmark.size() >= 2 && data.deliveryLandmark.size() <= 160
+        && data.paymentMethod in ['M-Pesa', 'Airtel Money', 'Cash on Delivery', 'Mobile Money']
+        && (!('paymentStatus' in data) || data.paymentStatus in ['awaiting_payment', 'receipt_submitted', 'paid', 'cod_due'])
+        && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 64))
+        && (!('payerHint' in data) || (data.payerHint is string && data.payerHint.size() <= 24))
+        && data.channel in ['web', 'sms', 'offline_sync']
+        && data.status in ['pending', 'confirmed', 'packed', 'in_transit', 'delivered', 'cancelled']
+        && (!('deliveryNote' in data) || (data.deliveryNote is string && data.deliveryNote.size() <= 160))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderMessage(data) {
+      return data.keys().hasAll(['senderId', 'senderName', 'senderRole', 'text', 'channel', 'createdAt'])
+        && data.keys().hasOnly(['senderId', 'senderName', 'senderRole', 'text', 'channel', 'createdAt'])
+        && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && data.senderRole in ['buyer', 'farmer']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 320
+        && data.channel in ['web', 'sms']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSmsLog(data) {
+      return data.keys().hasAll(['userId', 'rawCommand', 'replyText', 'intent', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'rawCommand', 'replyText', 'intent', 'orderCode', 'createdAt'])
+        && isValidId(data.userId)
+        && data.rawCommand is string && data.rawCommand.size() >= 2 && data.rawCommand.size() <= 160
+        && data.replyText is string && data.replyText.size() >= 2 && data.replyText.size() <= 160
+        && data.intent in ['ORDER', 'PRICE', 'STATUS', 'SELL', 'HELP', 'INVALID']
+        && (!('orderCode' in data) || (data.orderCode is string && data.orderCode.size() <= 24))
+        && data.createdAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isVerified() && isValidId(userId) && isOwner(userId)
+        && isValidUserPublic(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isOwner(userId)
+        && isValidUserPublic(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'farmName', 'district', 'role', 'updatedAt']);
+
+      match /private/{contactId} {
+        allow get: if isValidId(userId) && isValidId(contactId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.uid == request.auth.uid;
+        allow create: if isVerified() && isValidId(userId) && isValidId(contactId) && isOwner(userId)
+          && isValidUserContact(incoming())
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(userId) && isValidId(contactId) && isOwner(userId)
+          && isValidUserContact(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'defaultLandmark', 'smsOptIn', 'updatedAt']);
+      }
+    }
+
+    match /listings/{listingId} {
+      allow get: if isValidId(listingId) && (
+        existing().status == 'active' || (isSignedIn() && existing().farmerId == request.auth.uid)
+      );
+      allow list: if resource.data.status == 'active' || (isSignedIn() && resource.data.farmerId == request.auth.uid);
+      allow create: if isVerified() && isValidId(listingId)
+        && isValidListing(incoming())
+        && incoming().farmerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(listingId)
+        && isValidListing(incoming())
+        && incoming().farmerId == existing().farmerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().farmerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'category', 'unit', 'pricePerUnit', 'availableQty',
+              'minOrderQty', 'harvestLabel', 'deliveryModes', 'status', 'updatedAt'
+            ])
+          ) || (
+            existing().status == 'active'
+            && incoming().availableQty < existing().availableQty
+            && incoming().availableQty >= 0
+            && incoming().diff(existing()).affectedKeys().hasOnly(['availableQty', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerified() && isValidId(listingId) && existing().farmerId == request.auth.uid;
+    }
+
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (
+        existing().buyerId == request.auth.uid || existing().farmerId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        resource.data.buyerId == request.auth.uid || resource.data.farmerId == request.auth.uid
+      );
+      allow create: if isVerified() && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().buyerId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(orderId)
+        && isValidOrder(incoming())
+        && existing().status != 'delivered'
+        && existing().status != 'cancelled'
+        && incoming().orderCode == existing().orderCode
+        && incoming().buyerId == existing().buyerId
+        && incoming().farmerId == existing().farmerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().farmerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveryNote', 'paymentStatus', 'updatedAt'])
+          ) || (
+            existing().buyerId == request.auth.uid
+            && incoming().status in ['delivered', 'cancelled']
+            && (incoming().status != 'cancelled' || existing().status == 'pending')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) || (
+            existing().buyerId == request.auth.uid
+            && existing().status in ['pending', 'confirmed']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['deliveryLandmark', 'updatedAt'])
+          ) || (
+            existing().buyerId == request.auth.uid
+            && incoming().paymentStatus in ['awaiting_payment', 'receipt_submitted']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paymentReference', 'updatedAt'])
+          )
+        );
+
+      match /messages/{messageId} {
+        allow get: if isValidId(orderId) && isValidId(messageId) && isSignedIn() && (
+          get(/databases/$(database)/documents/orders/$(orderId)).data.buyerId == request.auth.uid ||
+          get(/databases/$(database)/documents/orders/$(orderId)).data.farmerId == request.auth.uid
+        );
+        allow list: if isValidId(orderId) && isSignedIn() && (
+          get(/databases/$(database)/documents/orders/$(orderId)).data.buyerId == request.auth.uid ||
+          get(/databases/$(database)/documents/orders/$(orderId)).data.farmerId == request.auth.uid
+        );
+        allow create: if isVerified() && isValidId(orderId) && isValidId(messageId)
+          && isValidOrderMessage(incoming())
+          && incoming().senderId == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/orders/$(orderId))
+          && (
+            (
+              get(/databases/$(database)/documents/orders/$(orderId)).data.buyerId == request.auth.uid
+              && incoming().senderRole == 'buyer'
+            ) || (
+              get(/databases/$(database)/documents/orders/$(orderId)).data.farmerId == request.auth.uid
+              && incoming().senderRole == 'farmer'
+            )
+          );
+      }
+    }
+
+    match /smsLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerified() && isValidId(logId)
+        && isValidSmsLog(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+    }
+  }
+}

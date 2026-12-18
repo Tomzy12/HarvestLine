@@ -1,0 +1,289 @@
+import {
+  BLUEPRINT_LIMITS,
+  type DeliveryMode,
+  type ProduceListing,
+  type ProduceOrder,
+  type ProduceUnit,
+} from '../types/marketplace';
+
+export type SmsParsedResult =
+  | {
+      intent: 'ORDER';
+      listing: ProduceListing;
+      quantity: number;
+      deliveryMode: DeliveryMode;
+      landmark: string;
+      totalAmount: number;
+      replyPreview: string;
+    }
+  | {
+      intent: 'PRICE';
+      listing: ProduceListing;
+      replyText: string;
+    }
+  | {
+      intent: 'STATUS';
+      orderCode: string;
+      matchedOrder?: ProduceOrder;
+      replyText: string;
+    }
+  | {
+      intent: 'SELL';
+      title: string;
+      quantity: number;
+      unit: ProduceUnit;
+      pricePerUnit: number;
+      district: string;
+      shortcode: string;
+      replyText: string;
+    }
+  | {
+      intent: 'HELP';
+      replyText: string;
+    }
+  | {
+      intent: 'INVALID';
+      replyText: string;
+    };
+
+export const HARVESTLINE_SMS_GATEWAY_NUMBER = '+254700427837';
+
+export function clampSms(text: string): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= BLUEPRINT_LIMITS.maxSmsLength) return clean;
+  return `${clean.slice(0, BLUEPRINT_LIMITS.maxSmsLength - 3)}...`;
+}
+
+export function buildNativeSmsLink(body: string, phoneNumber = HARVESTLINE_SMS_GATEWAY_NUMBER): string {
+  const encoded = encodeURIComponent(body.trim());
+  return `sms:${phoneNumber}?body=${encoded}`;
+}
+
+export function generateOrderCode(): string {
+  const num = Math.floor(1000 + Math.random() * 9000);
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const suffix = chars[Math.floor(Math.random() * chars.length)];
+  return `HL-${num}${suffix}`;
+}
+
+function findListingByToken(token: string, listings: ProduceListing[]): ProduceListing | undefined {
+  const upper = token.toUpperCase().trim();
+  const exactCode = listings.find((l) => l.shortcode.toUpperCase() === upper);
+  if (exactCode) return exactCode;
+  const lower = token.toLowerCase().trim();
+  return listings.find(
+    (l) =>
+      l.title.toLowerCase().includes(lower) ||
+      l.category.toLowerCase().includes(lower)
+  );
+}
+
+function parseQtyAndUnit(token: string): { qty: number; unitHint?: ProduceUnit } | null {
+  const match = token.trim().match(/^(\d+(?:\.\d+)?)(KG|CRATE|CRATES|SACK|SACKS|LITER|LITERS|L|BUNCH|BUNCHES)?$/i);
+  if (!match) return null;
+  const qty = Number(match[1]);
+  if (!Number.isFinite(qty) || qty <= 0) return null;
+  const rawUnit = match[2]?.toUpperCase();
+  let unitHint: ProduceUnit | undefined;
+  if (rawUnit === 'KG') unitHint = 'kg';
+  else if (rawUnit === 'CRATE' || rawUnit === 'CRATES') unitHint = 'crate';
+  else if (rawUnit === 'SACK' || rawUnit === 'SACKS') unitHint = 'sack';
+  else if (rawUnit === 'LITER' || rawUnit === 'LITERS' || rawUnit === 'L') unitHint = 'liter';
+  else if (rawUnit === 'BUNCH' || rawUnit === 'BUNCHES') unitHint = 'bunch';
+  return { qty, unitHint };
+}
+
+export function parseSmsCommand(
+  rawInput: string,
+  listings: ProduceListing[],
+  orders: ProduceOrder[]
+): SmsParsedResult {
+  const normalized = rawInput.trim().replace(/\s+/g, ' ');
+  if (!normalized) {
+    return {
+      intent: 'HELP',
+      replyText: clampSms(
+        'HarvestLine SMS: ORD <QTY> <CODE> <LANDMARK> | PRICE <CODE> | STATUS <HL-CODE> | SELL <QTY><UNIT> <CROP> <PRICE> <DISTRICT>'
+      ),
+    };
+  }
+
+  const tokens = normalized.split(' ');
+  const keyword = tokens[0].toUpperCase();
+
+  if (keyword === 'HELP' || keyword === 'MENU' || keyword === 'INFO') {
+    const codes = listings
+      .slice(0, 4)
+      .map((l) => `${l.shortcode}:${l.title.split(' ').slice(-1)[0]}`)
+      .join(' ');
+    return {
+      intent: 'HELP',
+      replyText: clampSms(
+        `Codes: ${codes}. Send ORD 2 TOM1 NAKURU STAGE, PRICE TOM1, or STATUS HL-1042.`
+      ),
+    };
+  }
+
+  if (keyword === 'PRICE' || keyword === 'P') {
+    const queryToken = tokens[1] || '';
+    const listing = findListingByToken(queryToken, listings);
+    if (!listing) {
+      return {
+        intent: 'INVALID',
+        replyText: clampSms(
+          `Crop "${queryToken || '?'}" not found. Text HELP for active farm shortcodes.`
+        ),
+      };
+    }
+    return {
+      intent: 'PRICE',
+      listing,
+      replyText: clampSms(
+        `${listing.shortcode} ${listing.title}: $${listing.pricePerUnit.toFixed(2)}/${listing.unit}. Stock: ${listing.availableQty}. Min: ${listing.minOrderQty}. Farm: ${listing.district}.`
+      ),
+    };
+  }
+
+  if (keyword === 'STATUS' || keyword === 'S') {
+    const rawCode = (tokens[1] || '').toUpperCase().replace(/^#/, '');
+    if (!rawCode) {
+      return {
+        intent: 'INVALID',
+        replyText: clampSms('Missing order code. Example: STATUS HL-4821K'),
+      };
+    }
+    const found = orders.find((o) => o.orderCode.toUpperCase() === rawCode);
+    if (!found) {
+      return {
+        intent: 'STATUS',
+        orderCode: rawCode,
+        replyText: clampSms(
+          `Order ${rawCode} not found in synced ledger. Check code or sync queued offline orders.`
+        ),
+      };
+    }
+    const notePart = found.deliveryNote ? ` Note: ${found.deliveryNote}` : '';
+    return {
+      intent: 'STATUS',
+      orderCode: found.orderCode,
+      matchedOrder: found,
+      replyText: clampSms(
+        `${found.orderCode}: ${found.status.toUpperCase()} (${found.deliveryMode} -> ${found.deliveryLandmark}). Total $${found.totalAmount.toFixed(2)}.${notePart}`
+      ),
+    };
+  }
+
+  if (keyword === 'ORD' || keyword === 'ORDER' || keyword === 'BUY') {
+    if (tokens.length < 3) {
+      return {
+        intent: 'INVALID',
+        replyText: clampSms(
+          'Format: ORD <QTY> <CODE> <LANDMARK>. Example: ORD 3 TOM1 NAKURU STAGE'
+        ),
+      };
+    }
+
+    const parsedQty = parseQtyAndUnit(tokens[1]);
+    if (!parsedQty) {
+      return {
+        intent: 'INVALID',
+        replyText: clampSms(
+          `Invalid quantity "${tokens[1]}". Example: ORD 5 TOM1 KISII JUNCTION`
+        ),
+      };
+    }
+
+    const listing = findListingByToken(tokens[2], listings);
+    if (!listing) {
+      return {
+        intent: 'INVALID',
+        replyText: clampSms(
+          `Unknown code "${tokens[2]}". Text HELP for active farm codes.`
+        ),
+      };
+    }
+
+    if (listing.availableQty <= 0 || listing.availableQty < listing.minOrderQty) {
+      return {
+        intent: 'INVALID',
+        replyText: clampSms(
+          `${listing.shortcode} ${listing.title} is currently OUT OF STOCK. Text HELP for active farm codes.`
+        ),
+      };
+    }
+
+    const qty = Math.min(
+      listing.availableQty,
+      Math.max(listing.minOrderQty, Math.round(parsedQty.qty))
+    );
+    const rest = tokens.slice(3).join(' ').trim();
+    let deliveryMode: DeliveryMode = 'Market Hub Drop-off';
+    let landmark = rest || `${listing.district} Town Stage`;
+
+    if (rest.toUpperCase().includes('PICKUP')) {
+      deliveryMode = 'Farm Pickup';
+      landmark = rest.replace(/pickup/i, '').trim() || `${listing.farmName} Gate`;
+    } else if (rest.toUpperCase().includes('COURIER')) {
+      deliveryMode = 'Regional Courier';
+      landmark = rest.replace(/courier/i, '').trim() || `${listing.district} Main Road`;
+    }
+
+    const totalAmount = Number((qty * listing.pricePerUnit).toFixed(2));
+    return {
+      intent: 'ORDER',
+      listing,
+      quantity: qty,
+      deliveryMode,
+      landmark: landmark.slice(0, BLUEPRINT_LIMITS.maxLandmarkLength),
+      totalAmount,
+      replyPreview: clampSms(
+        `Queued ${qty} ${listing.unit} ${listing.title} ($${totalAmount.toFixed(2)}) via ${deliveryMode} to ${landmark}.`
+      ),
+    };
+  }
+
+  if (keyword === 'SELL' || keyword === 'LIST') {
+    if (tokens.length < 4) {
+      return {
+        intent: 'INVALID',
+        replyText: clampSms(
+          'Format: SELL <QTY><UNIT> <CROP> <PRICE> [DISTRICT]. Example: SELL 40KG KALE 1.80 NAKURU'
+        ),
+      };
+    }
+    const parsedQty = parseQtyAndUnit(tokens[1]);
+    const rawPrice = Number(tokens[3].replace(/[^0-9.]/g, ''));
+    if (!parsedQty || !Number.isFinite(rawPrice) || rawPrice <= 0) {
+      return {
+        intent: 'INVALID',
+        replyText: clampSms(
+          'Invalid qty or price. Example: SELL 40KG KALE 1.80 NAKURU'
+        ),
+      };
+    }
+    const cropName = tokens[2].slice(0, 40);
+    const title = cropName.charAt(0).toUpperCase() + cropName.slice(1).toLowerCase();
+    const district = (tokens.slice(4).join(' ') || 'Rural Co-op Zone').slice(0, 60);
+    const unit: ProduceUnit = parsedQty.unitHint || 'kg';
+    const shortcode = `${cropName.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 3)}${Math.floor(1 + Math.random() * 9)}`;
+    return {
+      intent: 'SELL',
+      title,
+      quantity: Math.round(parsedQty.qty),
+      unit,
+      pricePerUnit: Number(rawPrice.toFixed(2)),
+      district,
+      shortcode: shortcode.length >= 3 ? shortcode : `${shortcode}FM`.slice(0, 4),
+      replyText: clampSms(
+        `Harvest listed: ${Math.round(parsedQty.qty)} ${unit} ${title} at $${rawPrice.toFixed(2)}/${unit} (${district}). Code: ${shortcode}.`
+      ),
+    };
+  }
+
+  return {
+    intent: 'INVALID',
+    replyText: clampSms(
+      'Unrecognized SMS. Try: ORD 2 TOM1 TOWN STAGE, PRICE MAI2, STATUS HL-1042, or HELP.'
+    ),
+  };
+}

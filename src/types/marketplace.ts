@@ -1,0 +1,236 @@
+import type { Timestamp } from 'firebase/firestore';
+
+export type ProduceCategory =
+  | 'Vegetables'
+  | 'Grains'
+  | 'Fruits'
+  | 'Tubers'
+  | 'Legumes'
+  | 'Dairy & Eggs';
+
+export type ProduceUnit = 'kg' | 'crate' | 'sack' | 'liter' | 'bunch';
+
+export type DeliveryMode =
+  | 'Farm Pickup'
+  | 'Regional Courier'
+  | 'Market Hub Drop-off';
+
+export type PaymentMethod =
+  | 'M-Pesa'
+  | 'Airtel Money'
+  | 'Cash on Delivery'
+  | 'Mobile Money';
+
+export type PaymentStatus =
+  | 'awaiting_payment'
+  | 'receipt_submitted'
+  | 'paid'
+  | 'cod_due';
+
+export type OrderStatus =
+  | 'pending'
+  | 'confirmed'
+  | 'packed'
+  | 'in_transit'
+  | 'delivered'
+  | 'cancelled';
+
+export type OrderChannel = 'web' | 'sms' | 'offline_sync';
+
+export type UserRole = 'buyer' | 'farmer' | 'both';
+
+export const BLUEPRINT_LIMITS = {
+  idPattern: /^[a-zA-Z0-9_-]+$/,
+  shortcodePattern: /^[A-Z0-9]{3,10}$/,
+  orderCodePattern: /^[A-Z0-9-]+$/,
+  phonePattern: /^[+0-9\s\-()]{7,24}$/,
+  maxNameLength: 80,
+  maxFarmNameLength: 100,
+  maxDistrictLength: 80,
+  maxTitleLength: 80,
+  maxDescriptionLength: 400,
+  maxLandmarkLength: 160,
+  maxDeliveryModesLength: 120,
+  maxHarvestLabelLength: 40,
+  maxSummaryLength: 180,
+  maxMessageLength: 320,
+  maxSmsLength: 160,
+  maxPaymentRefLength: 64,
+  maxPayerHintLength: 24,
+  maxOrderItems: 10,
+} as const;
+
+export const PRODUCE_CATEGORIES: ProduceCategory[] = [
+  'Vegetables',
+  'Grains',
+  'Fruits',
+  'Tubers',
+  'Legumes',
+  'Dairy & Eggs',
+];
+
+export const PRODUCE_UNITS: ProduceUnit[] = [
+  'kg',
+  'crate',
+  'sack',
+  'liter',
+  'bunch',
+];
+
+export const DELIVERY_MODES: DeliveryMode[] = [
+  'Farm Pickup',
+  'Regional Courier',
+  'Market Hub Drop-off',
+];
+
+export const MOBILE_MONEY_CHANNELS = {
+  mpesa: {
+    label: 'M-Pesa',
+    paybill: '522522',
+    tillName: 'HARVESTLINE AGRO',
+    ussd: '*334#',
+  },
+  airtel: {
+    label: 'Airtel Money',
+    merchantCode: 'HARVESTKE',
+    ussd: '*185#',
+  },
+} as const;
+
+export type StockBadgeState = 'in_stock' | 'low_stock' | 'out_of_stock';
+
+export function getStockState(availableQty: number, minOrderQty: number): {
+  state: StockBadgeState;
+  label: string;
+} {
+  if (availableQty <= 0 || availableQty < minOrderQty) {
+    return { state: 'out_of_stock', label: 'Out of Stock' };
+  }
+  if (availableQty <= minOrderQty * 3) {
+    return { state: 'low_stock', label: 'Low Stock' };
+  }
+  return { state: 'in_stock', label: 'In Stock' };
+}
+
+export function maskPhoneNumber(rawPhone: string): string {
+  const digits = rawPhone.replace(/\s+/g, '');
+  if (digits.length <= 4) return digits;
+  return `***${digits.slice(-4)}`;
+}
+
+export interface UserPublicProfile {
+  uid: string;
+  displayName: string;
+  farmName?: string;
+  district: string;
+  role: UserRole;
+  createdAt?: Timestamp | number;
+  updatedAt?: Timestamp | number;
+}
+
+export interface UserPrivateContact {
+  uid: string;
+  phone: string;
+  defaultLandmark: string;
+  smsOptIn: boolean;
+  updatedAt?: Timestamp | number;
+}
+
+export interface ProduceListing {
+  id: string;
+  farmerId: string;
+  farmerName: string;
+  farmName: string;
+  district: string;
+  shortcode: string;
+  title: string;
+  description: string;
+  category: ProduceCategory;
+  unit: ProduceUnit;
+  pricePerUnit: number;
+  availableQty: number;
+  minOrderQty: number;
+  harvestLabel: string;
+  deliveryModes: string;
+  imageKey: string;
+  status: 'active' | 'paused';
+  isStarterFallback?: boolean;
+  createdAtMs?: number;
+}
+
+export interface OrderItem {
+  listingId: string;
+  title: string;
+  unit: ProduceUnit;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface ProduceOrder {
+  id: string;
+  orderCode: string;
+  buyerId: string;
+  buyerName: string;
+  farmerId: string;
+  farmName: string;
+  items: OrderItem[];
+  summaryText: string;
+  totalAmount: number;
+  deliveryMode: DeliveryMode;
+  deliveryLandmark: string;
+  paymentMethod: PaymentMethod;
+  paymentStatus?: PaymentStatus;
+  paymentReference?: string;
+  payerHint?: string;
+  channel: OrderChannel;
+  status: OrderStatus;
+  deliveryNote?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+  isOfflineQueued?: boolean;
+}
+
+export interface OrderMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderRole: 'buyer' | 'farmer';
+  text: string;
+  channel: 'web' | 'sms';
+  createdAtMs?: number;
+}
+
+export interface SmsLogEntry {
+  id: string;
+  userId: string;
+  rawCommand: string;
+  replyText: string;
+  intent: 'ORDER' | 'PRICE' | 'STATUS' | 'SELL' | 'HELP' | 'INVALID';
+  orderCode?: string;
+  createdAtMs?: number;
+}
+
+export interface CartEntry {
+  listing: ProduceListing;
+  quantity: number;
+}
+
+export interface QueuedOfflineOrder {
+  localId: string;
+  createdAtMs: number;
+  channel: 'sms' | 'offline_sync';
+  rawSmsCommand?: string;
+  listingId: string;
+  farmerId: string;
+  farmName: string;
+  items: OrderItem[];
+  summaryText: string;
+  totalAmount: number;
+  deliveryMode: DeliveryMode;
+  deliveryLandmark: string;
+  paymentMethod: PaymentMethod;
+  paymentStatus?: PaymentStatus;
+  paymentReference?: string;
+  payerHint?: string;
+  buyerName: string;
+}
