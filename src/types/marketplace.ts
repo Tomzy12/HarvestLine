@@ -11,9 +11,10 @@ export type ProduceCategory =
 export type ProduceUnit = 'kg' | 'crate' | 'sack' | 'liter' | 'bunch';
 
 export type DeliveryMode =
-  | 'Farm Pickup'
+  | 'Doorstep Delivery'
+  | 'Market Hub Drop-off'
   | 'Regional Courier'
-  | 'Market Hub Drop-off';
+  | 'Farm Pickup';
 
 export type PaymentMethod =
   | 'M-Pesa'
@@ -33,6 +34,7 @@ export type OrderStatus =
   | 'packed'
   | 'in_transit'
   | 'delivered'
+  | 'disputed'
   | 'cancelled';
 
 export type OrderChannel = 'web' | 'sms' | 'offline_sync';
@@ -58,7 +60,32 @@ export const BLUEPRINT_LIMITS = {
   maxPaymentRefLength: 64,
   maxPayerHintLength: 24,
   maxOrderItems: 10,
+  maxContactChannelLength: 80,
+  maxInquiryMessageLength: 600,
 } as const;
+
+export const SUPPORT_TOPICS = [
+  'Order & Delivery',
+  'M-Pesa / Airtel Payment',
+  'Farmer Onboarding',
+  'SMS Gateway',
+  'General Inquiry',
+] as const;
+
+export type SupportTopic = (typeof SUPPORT_TOPICS)[number];
+
+export interface SupportInquiry {
+  id: string;
+  userId: string;
+  senderName: string;
+  contactChannel: string;
+  topic: SupportTopic;
+  orderCode?: string;
+  message: string;
+  status: 'open' | 'in_review' | 'resolved';
+  createdAtMs?: number;
+  isLocalOnly?: boolean;
+}
 
 export const PRODUCE_CATEGORIES: ProduceCategory[] = [
   'Vegetables',
@@ -78,10 +105,25 @@ export const PRODUCE_UNITS: ProduceUnit[] = [
 ];
 
 export const DELIVERY_MODES: DeliveryMode[] = [
-  'Farm Pickup',
-  'Regional Courier',
+  'Doorstep Delivery',
   'Market Hub Drop-off',
+  'Regional Courier',
+  'Farm Pickup',
 ];
+
+export const URBAN_DELIVERY_AREAS = [
+  'Nairobi CBD / Westlands',
+  'Kilimani / Kileleshwa',
+  'Kasarani / Thika Rd',
+  'Mombasa Nyali',
+  'Kisumu Milimani',
+] as const;
+
+export const DELIVERY_WINDOWS = [
+  'Same-Day Express (1–2 hrs)',
+  'Evening Doorstep (5–8 PM)',
+  'Next Morning (7–10 AM)',
+] as const;
 
 export const MOBILE_MONEY_CHANNELS = {
   mpesa: {
@@ -116,6 +158,32 @@ export function maskPhoneNumber(rawPhone: string): string {
   const digits = rawPhone.replace(/\s+/g, '');
   if (digits.length <= 4) return digits;
   return `***${digits.slice(-4)}`;
+}
+
+export const CENTRAL_HUB_ID = 'harvestline_central_hub';
+export const CENTRAL_HUB_NAME = 'HarvestLine Central Hub';
+
+export type PackSizeFilter = 'all' | 'small_pack' | 'bulk';
+
+export function isSmallPackListing(listing: ProduceListing): boolean {
+  if (listing.farmerId === CENTRAL_HUB_ID) return true;
+  if (
+    (listing.unit === 'kg' || listing.unit === 'bunch' || listing.unit === 'liter') &&
+    listing.minOrderQty <= 3
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export interface VarietyBasketPreset {
+  id: string;
+  shortcode: string;
+  title: string;
+  audienceLabel: string;
+  summary: string;
+  imageKey: string;
+  items: Array<{ listingId: string; quantity: number }>;
 }
 
 export interface UserPublicProfile {
@@ -185,6 +253,8 @@ export interface ProduceOrder {
   channel: OrderChannel;
   status: OrderStatus;
   deliveryNote?: string;
+  handoverPinHash?: string;
+  handoverPinSubmitted?: string;
   createdAtMs?: number;
   updatedAtMs?: number;
   isOfflineQueued?: boolean;
@@ -233,4 +303,5 @@ export interface QueuedOfflineOrder {
   paymentReference?: string;
   payerHint?: string;
   buyerName: string;
+  handoverPin?: string;
 }

@@ -63,7 +63,7 @@ service cloud.firestore {
           'farmerId', 'farmerName', 'farmName', 'district', 'shortcode',
           'title', 'description', 'category', 'unit', 'pricePerUnit', 'availableQty',
           'minOrderQty', 'harvestLabel', 'deliveryModes', 'imageKey',
-          'status', 'createdAt', 'updatedAt'
+          'status', 'lastOrderId', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.farmerId)
         && data.farmerName is string && data.farmerName.size() >= 2 && data.farmerName.size() <= 80
@@ -82,6 +82,7 @@ service cloud.firestore {
         && data.deliveryModes is string && data.deliveryModes.size() >= 3 && data.deliveryModes.size() <= 120
         && data.imageKey is string && data.imageKey.size() >= 2 && data.imageKey.size() <= 40
         && data.status in ['active', 'paused']
+        && (!('lastOrderId' in data) || isValidId(data.lastOrderId))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -109,7 +110,8 @@ service cloud.firestore {
           'items', 'summaryText', 'totalAmount', 'deliveryMode',
           'deliveryLandmark', 'paymentMethod', 'paymentStatus',
           'paymentReference', 'payerHint', 'channel', 'status',
-          'deliveryNote', 'createdAt', 'updatedAt'
+          'deliveryNote', 'handoverPinHash', 'handoverPinSubmitted',
+          'createdAt', 'updatedAt'
         ])
         && data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 24
         && data.orderCode.matches('^[A-Z0-9\\-]+$')
@@ -121,17 +123,27 @@ service cloud.firestore {
         && isValidOrderItem(data.items[0])
         && data.summaryText is string && data.summaryText.size() >= 3 && data.summaryText.size() <= 180
         && data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 100000000
-        && data.deliveryMode in ['Farm Pickup', 'Regional Courier', 'Market Hub Drop-off']
+        && data.deliveryMode in ['Doorstep Delivery', 'Farm Pickup', 'Regional Courier', 'Market Hub Drop-off']
         && data.deliveryLandmark is string && data.deliveryLandmark.size() >= 2 && data.deliveryLandmark.size() <= 160
         && data.paymentMethod in ['M-Pesa', 'Airtel Money', 'Cash on Delivery', 'Mobile Money']
         && (!('paymentStatus' in data) || data.paymentStatus in ['awaiting_payment', 'receipt_submitted', 'paid', 'cod_due'])
         && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 64))
         && (!('payerHint' in data) || (data.payerHint is string && data.payerHint.size() <= 24))
         && data.channel in ['web', 'sms', 'offline_sync']
-        && data.status in ['pending', 'confirmed', 'packed', 'in_transit', 'delivered', 'cancelled']
+        && data.status in ['pending', 'confirmed', 'packed', 'in_transit', 'delivered', 'disputed', 'cancelled']
         && (!('deliveryNote' in data) || (data.deliveryNote is string && data.deliveryNote.size() <= 160))
+        && (!('handoverPinHash' in data) || (data.handoverPinHash is string && data.handoverPinHash.size() == 64 && data.handoverPinHash.matches('^[a-f0-9]{64}$')))
+        && (!('handoverPinSubmitted' in data) || (data.handoverPinSubmitted is string && data.handoverPinSubmitted.size() == 4 && data.handoverPinSubmitted.matches('^[0-9]{4}$')))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderBuyerSecret(data) {
+      return data.keys().hasAll(['buyerId', 'pin', 'createdAt'])
+        && data.keys().hasOnly(['buyerId', 'pin', 'createdAt'])
+        && isValidId(data.buyerId)
+        && data.pin is string && data.pin.size() == 4 && data.pin.matches('^[0-9]{4}$')
+        && data.createdAt is timestamp;
     }
 
     function isValidOrderMessage(data) {
@@ -154,6 +166,27 @@ service cloud.firestore {
         && data.intent in ['ORDER', 'PRICE', 'STATUS', 'SELL', 'HELP', 'INVALID']
         && (!('orderCode' in data) || (data.orderCode is string && data.orderCode.size() <= 24))
         && data.createdAt is timestamp;
+    }
+
+    function isValidSupportInquiry(data) {
+      return data.keys().hasAll(['userId', 'senderName', 'contactChannel', 'topic', 'message', 'status', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'senderName', 'contactChannel', 'topic', 'orderCode', 'message', 'status', 'createdAt'])
+        && isValidId(data.userId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && data.contactChannel is string && data.contactChannel.size() >= 3 && data.contactChannel.size() <= 80
+        && data.topic in ['Order & Delivery', 'M-Pesa / Airtel Payment', 'Farmer Onboarding', 'SMS Gateway', 'General Inquiry']
+        && (!('orderCode' in data) || (data.orderCode is string && data.orderCode.size() <= 24))
+        && data.message is string && data.message.size() >= 5 && data.message.size() <= 600
+        && data.status in ['open', 'in_review', 'resolved']
+        && data.createdAt is timestamp;
+    }
+
+    function isFarmerHandoverPinValid(inc, ex) {
+      return !('handoverPinHash' in ex)
+        || (
+          'handoverPinSubmitted' in inc
+          && hashing.sha256((inc.handoverPinSubmitted + ':' + ex.orderCode).toUtf8()).toHexString().lower() == ex.handoverPinHash
+        );
     }
 
     // 4. Collection Rules
@@ -211,7 +244,13 @@ service cloud.firestore {
             existing().status == 'active'
             && incoming().availableQty < existing().availableQty
             && incoming().availableQty >= 0
-            && incoming().diff(existing()).affectedKeys().hasOnly(['availableQty', 'updatedAt'])
+            && 'lastOrderId' in incoming()
+            && isValidId(incoming().lastOrderId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['availableQty', 'lastOrderId', 'updatedAt'])
+            && !exists(/databases/$(database)/documents/orders/$(incoming().lastOrderId))
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.buyerId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.farmerId == existing().farmerId
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.status == 'pending'
           )
         );
       allow delete: if isVerified() && isValidId(listingId) && existing().farmerId == request.auth.uid;
@@ -228,6 +267,7 @@ service cloud.firestore {
         && isValidOrder(incoming())
         && incoming().buyerId == request.auth.uid
         && incoming().status == 'pending'
+        && !('handoverPinSubmitted' in incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerified() && isValidId(orderId)
@@ -238,16 +278,21 @@ service cloud.firestore {
         && incoming().buyerId == existing().buyerId
         && incoming().farmerId == existing().farmerId
         && incoming().createdAt == existing().createdAt
+        && (!('handoverPinHash' in existing()) || incoming().handoverPinHash == existing().handoverPinHash)
         && incoming().updatedAt == request.time
         && (
           (
             existing().farmerId == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveryNote', 'paymentStatus', 'updatedAt'])
+            && incoming().status in ['confirmed', 'packed', 'in_transit', 'delivered', 'disputed']
+            && (incoming().status != 'delivered' || isFarmerHandoverPinValid(incoming(), existing()))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'deliveryNote', 'paymentStatus', 'handoverPinSubmitted', 'updatedAt'
+            ])
           ) || (
             existing().buyerId == request.auth.uid
-            && incoming().status in ['delivered', 'cancelled']
+            && incoming().status in ['delivered', 'disputed', 'cancelled']
             && (incoming().status != 'cancelled' || existing().status == 'pending')
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveryNote', 'updatedAt'])
           ) || (
             existing().buyerId == request.auth.uid
             && existing().status in ['pending', 'confirmed']
@@ -258,6 +303,16 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paymentReference', 'updatedAt'])
           )
         );
+
+      match /buyerSecrets/{secretId} {
+        allow get: if isValidId(orderId) && isValidId(secretId) && isSignedIn()
+          && get(/databases/$(database)/documents/orders/$(orderId)).data.buyerId == request.auth.uid;
+        allow create: if isVerified() && isValidId(orderId) && isValidId(secretId)
+          && isValidOrderBuyerSecret(incoming())
+          && incoming().buyerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.buyerId == request.auth.uid;
+      }
 
       match /messages/{messageId} {
         allow get: if isValidId(orderId) && isValidId(messageId) && isSignedIn() && (
@@ -291,6 +346,16 @@ service cloud.firestore {
       allow create: if isVerified() && isValidId(logId)
         && isValidSmsLog(incoming())
         && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+    }
+
+    match /supportInquiries/{inquiryId} {
+      allow get: if isValidId(inquiryId) && isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerified() && isValidId(inquiryId)
+        && isValidSupportInquiry(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'open'
         && incoming().createdAt == request.time;
     }
   }

@@ -19,6 +19,7 @@ import {
   HARVESTLINE_SMS_GATEWAY_NUMBER,
   buildNativeSmsLink,
 } from '../utils/smsParser';
+import { useCurrency } from '../context/CurrencyContext';
 
 interface SmsDeskViewProps {
   prefillCommand: string;
@@ -56,6 +57,7 @@ export const SmsDeskView: React.FC<SmsDeskViewProps> = ({
   onDiscardQueuedOrder,
   onSignInRequest,
 }) => {
+  const { formatPrice } = useCurrency();
   const [command, setCommand] = useState(prefillCommand || 'ORD 3 TOM1 NAKURU STAGE');
   const [submitting, setSubmitting] = useState(false);
   const [lastReply, setLastReply] = useState<string>('');
@@ -249,7 +251,7 @@ export const SmsDeskView: React.FC<SmsDeskViewProps> = ({
                         {item.summaryText}
                       </p>
                       <p className="text-xs text-[#526058] mt-0.5 tabular-nums">
-                        {item.deliveryMode} · {item.deliveryLandmark} · ${item.totalAmount.toFixed(2)}
+                        {item.deliveryMode} · {item.deliveryLandmark} · {formatPrice(item.totalAmount)}
                       </p>
                     </div>
                     <button
@@ -304,7 +306,7 @@ export const SmsDeskView: React.FC<SmsDeskViewProps> = ({
                           </div>
                         </td>
                         <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-[#14281D] whitespace-nowrap">
-                          ${item.pricePerUnit.toFixed(2)}/{item.unit}
+                          {formatPrice(item.pricePerUnit)}/{item.unit}
                         </td>
                         <td className="py-2.5 text-right">
                           <button

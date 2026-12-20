@@ -12,12 +12,14 @@ import {
 } from 'lucide-react';
 import { getStockState, type ProduceListing } from '../types/marketplace';
 import { ProduceVisual } from './ProduceVisual';
+import { useCurrency } from '../context/CurrencyContext';
 
 interface ProductDetailModalProps {
   listing: ProduceListing | null;
   lowBandwidth: boolean;
   onClose: () => void;
   onAddToCart: (listing: ProduceListing, quantity: number) => void;
+  onOrderNow: (listing: ProduceListing, quantity: number) => void;
   onOrderViaSms: (command: string) => void;
 }
 
@@ -26,8 +28,10 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   lowBandwidth,
   onClose,
   onAddToCart,
+  onOrderNow,
   onOrderViaSms,
 }) => {
+  const { formatPrice, formatAltPrice } = useCurrency();
   const [quantity, setQuantity] = useState(listing?.minOrderQty ?? 1);
 
   useEffect(() => {
@@ -119,11 +123,14 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 </p>
               )}
 
-              <div className="mt-4 flex items-baseline gap-2">
+              <div className="mt-4 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                 <span className="text-2xl font-bold font-mono tabular-nums text-[#14281D]">
-                  ${listing.pricePerUnit.toFixed(2)}
+                  {formatPrice(listing.pricePerUnit)}
                 </span>
                 <span className="text-sm text-[#526058]">per {listing.unit}</span>
+                <span className="text-xs font-mono text-[#526058]">
+                  (≈ {formatAltPrice(listing.pricePerUnit)}/{listing.unit})
+                </span>
               </div>
 
               <div className="mt-4 pt-4 border-t border-[#E4EAE2] space-y-2 text-sm text-[#35473D]">
@@ -138,7 +145,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   <span>{listing.deliveryModes}</span>
                 </div>
                 <p className="text-xs text-[#526058] tabular-nums">
-                  Minimum order: {listing.minOrderQty} {listing.unit} · Accepts M-Pesa, Airtel Money &amp; COD
+                  Minimum order: {listing.minOrderQty} {listing.unit} · Doorstep &amp; Hub delivery · M-Pesa, Airtel Money &amp; COD
                 </p>
               </div>
             </div>
@@ -182,21 +189,33 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               >
                 {isOutOfStock
                   ? 'Currently Out of Stock'
-                  : `Add to Order Bag — $${(listing.pricePerUnit * currentQty).toFixed(2)}`}
+                  : `Add to Cart & Keep Shopping — ${formatPrice(listing.pricePerUnit * currentQty)}`}
               </button>
 
               {!isOutOfStock && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOrderViaSms(smsCommand);
-                  }}
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#DCE3DA] bg-[#F8FAF7] text-[#14281D] text-xs font-semibold hover:bg-[#EDF2EC] transition-colors flex items-center justify-center gap-2"
-                >
-                  <MessageSquare className="w-4 h-4 text-[#1B6B3A]" />
-                  <span>Order via Offline SMS ({listing.shortcode})</span>
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOrderNow(listing, currentQty);
+                      onClose();
+                    }}
+                    className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#DCE3DA] bg-white text-[#14281D] text-xs font-semibold hover:bg-[#F8FAF7] transition-colors"
+                  >
+                    Checkout Now Only
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOrderViaSms(smsCommand);
+                    }}
+                    className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#DCE3DA] bg-[#F8FAF7] text-[#14281D] text-xs font-semibold hover:bg-[#EDF2EC] transition-colors flex items-center justify-center gap-2"
+                  >
+                    <MessageSquare className="w-4 h-4 text-[#1B6B3A]" />
+                    <span>Order via SMS ({listing.shortcode})</span>
+                  </button>
+                </div>
               )}
             </div>
           </div>

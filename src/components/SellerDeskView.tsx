@@ -19,6 +19,8 @@ import {
   type ProduceListing,
   type ProduceUnit,
 } from '../types/marketplace';
+import { useCurrency } from '../context/CurrencyContext';
+import { convertCurrencyToUsd, formatMoney } from '../utils/currency';
 
 interface SellerDeskViewProps {
   currentUserId: string | null;
@@ -85,17 +87,18 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
   onSaveContactPrefs,
   onSeedStarterHarvests,
 }) => {
+  const { currency, rate, formatPrice } = useCurrency();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<ProduceCategory>('Vegetables');
   const [unit, setUnit] = useState<ProduceUnit>('kg');
-  const [pricePerUnit, setPricePerUnit] = useState('2.50');
+  const [pricePerUnit, setPricePerUnit] = useState(currency === 'KES' ? '320' : '2.50');
   const [availableQty, setAvailableQty] = useState('120');
   const [minOrderQty, setMinOrderQty] = useState('5');
   const [farmName, setFarmName] = useState('');
   const [district, setDistrict] = useState('');
   const [harvestLabel, setHarvestLabel] = useState('Harvested Today');
-  const [deliveryModes, setDeliveryModes] = useState('Farm Pickup, Market Hub Drop-off');
+  const [deliveryModes, setDeliveryModes] = useState('Doorstep Delivery, Market Hub Drop-off, Farm Pickup');
   const [shortcode, setShortcode] = useState('');
   const [imageKey, setImageKey] = useState('tomatoes');
   const [submitting, setSubmitting] = useState(false);
@@ -164,7 +167,7 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
         description: description.trim().slice(0, BLUEPRINT_LIMITS.maxDescriptionLength),
         category,
         unit,
-        pricePerUnit: Number(price.toFixed(2)),
+        pricePerUnit: convertCurrencyToUsd(price, currency),
         availableQty: Math.round(qty),
         minOrderQty: Math.max(1, Math.round(minQty || 1)),
         harvestLabel: harvestLabel.trim().slice(0, BLUEPRINT_LIMITS.maxHarvestLabelLength) || 'Fresh Harvest',
@@ -248,6 +251,10 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
         )}
       </div>
 
+      <div className="bg-[#EDF5F0] border border-[#C7DEC9] rounded-xl px-4 py-3 text-xs text-[#14532D] leading-relaxed">
+        <strong>Tip for reaching urban households:</strong> You can list smaller retail units (set unit to <span className="font-mono">kg</span>, <span className="font-mono">bunch</span>, or <span className="font-mono">liter</span> with Minimum Order <span className="font-mono">1</span>) so shoppers automatically see them under the <strong>Small Packs</strong> filter alongside bulk crates and sacks.
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Publish Form */}
         <form
@@ -329,17 +336,27 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-[#35473D] mb-1">
-                Price per {unit} (USD)
+                Price per {unit} ({currency})
               </label>
               <input
                 type="number"
-                step="0.1"
-                min="0.1"
+                step={currency === 'KES' ? '1' : '0.1'}
+                min={currency === 'KES' ? '1' : '0.1'}
                 required
                 value={pricePerUnit}
                 onChange={(e) => setPricePerUnit(e.target.value)}
                 className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono tabular-nums bg-[#F8FAF7] border border-[#DCE3DA] rounded-xl text-[#14281D]"
               />
+              {Number(pricePerUnit) > 0 && (
+                <p className="mt-1 text-[11px] font-mono text-[#526058]">
+                  ≈{' '}
+                  {formatMoney(
+                    convertCurrencyToUsd(Number(pricePerUnit), currency),
+                    currency === 'KES' ? 'USD' : 'KES'
+                  )}
+                  /{unit} · Ref: 1 USD = {rate} KES
+                </p>
+              )}
             </div>
 
             <div>
@@ -496,7 +513,7 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
                             {item.title}
                           </p>
                           <p className="text-xs text-[#526058] font-mono tabular-nums mt-0.5">
-                            {item.shortcode} · ${item.pricePerUnit.toFixed(2)}/{item.unit} · {item.availableQty} {item.unit}
+                            {item.shortcode} · {formatPrice(item.pricePerUnit)}/{item.unit} · {item.availableQty} {item.unit}
                           </p>
                         </div>
 

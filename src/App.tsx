@@ -13,6 +13,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   onAuthStateChanged,
@@ -22,6 +23,7 @@ import {
 } from 'firebase/auth';
 import {
   ShoppingBag,
+  ShoppingCart,
   Search,
   WifiOff,
   SignalLow,
@@ -35,6 +37,10 @@ import {
   LogOut,
   CheckCircle2,
   X,
+  LifeBuoy,
+  Bot,
+  Truck,
+  Minus,
 } from 'lucide-react';
 import {
   auth,
@@ -45,11 +51,14 @@ import {
 } from './firebase';
 import {
   BLUEPRINT_LIMITS,
+  CENTRAL_HUB_ID,
   PRODUCE_CATEGORIES,
   getStockState,
+  isSmallPackListing,
   type CartEntry,
   type DeliveryMode,
   type OrderStatus,
+  type PackSizeFilter,
   type PaymentMethod,
   type PaymentStatus,
   type ProduceCategory,
@@ -58,13 +67,25 @@ import {
   type ProduceUnit,
   type QueuedOfflineOrder,
   type SmsLogEntry,
+  type SupportInquiry,
+  type SupportTopic,
+  type VarietyBasketPreset,
 } from './types/marketplace';
-import { HERO_HARVEST_IMAGE, STARTER_LISTINGS } from './data/starterListings';
+import {
+  HERO_HARVEST_IMAGE,
+  STARTER_LISTINGS,
+  VARIETY_BASKETS,
+} from './data/starterListings';
 import {
   clampSms,
   generateOrderCode,
   parseSmsCommand,
 } from './utils/smsParser';
+import {
+  computeHandoverPinHash,
+  generateHandoverPin,
+  saveLocalHandoverPin,
+} from './utils/handoverCrypto';
 import { useOnlineStatus, usePWAInstall } from './hooks/useNetworkAndPWA';
 import { ProduceVisual } from './components/ProduceVisual';
 import { CartDrawer } from './components/CartDrawer';
@@ -72,14 +93,27 @@ import { ProductDetailModal } from './components/ProductDetailModal';
 import { SmsDeskView } from './components/SmsDeskView';
 import { OrdersAndChatView } from './components/OrdersAndChatView';
 import { SellerDeskView } from './components/SellerDeskView';
+import {
+  InfoAndSupportView,
+  type SupportSectionTab,
+} from './components/InfoAndSupportView';
+import { SupportChatbot } from './components/SupportChatbot';
+import { OrderTrackerModal } from './components/OrderTrackerModal';
+import { DeliveryReceiptModal } from './components/DeliveryReceiptModal';
+import { BrandLogo } from './components/BrandLogo';
+import { VarietyBasketsSection } from './components/VarietyBasketsSection';
+import { BuyProduceView } from './components/BuyProduceView';
+import { SITE_CONTACT } from './config/siteContact';
+import { useCurrency } from './context/CurrencyContext';
 
-type ActiveView = 'market' | 'orders' | 'sms' | 'sell';
+type ActiveView = 'market' | 'buy' | 'orders' | 'sms' | 'sell' | 'support';
 
 const STORAGE_KEYS = {
   lowBandwidth: 'harvestline_low_bandwidth_v1',
   cachedListings: 'harvestline_cached_listings_v1',
   offlineQueue: 'harvestline_offline_queue_v1',
   localSmsLogs: 'harvestline_sms_logs_v1',
+  localInquiries: 'harvestline_local_inquiries_v1',
   cart: 'harvestline_cart_v1',
 } as const;
 
@@ -96,6 +130,7 @@ function readStorageJson<T>(key: string, fallback: T): T {
 export default function App() {
   const { isOnline, isSlowNetwork } = useOnlineStatus();
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const { currency, setCurrency, formatPrice, formatAltPrice } = useCurrency();
 
   const [activeView, setActiveView] = useState<ActiveView>('market');
   const [lowBandwidth, setLowBandwidth] = useState<boolean>(() =>
@@ -120,6 +155,7 @@ export default function App() {
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'All' | ProduceCategory>('All');
+  const [selectedPackSize, setSelectedPackSize] = useState<PackSizeFilter>('all');
   const [selectedProduct, setSelectedProduct] = useState<ProduceListing | null>(null);
   const [starterStockAdjustments, setStarterStockAdjustments] = useState<Record<string, number>>({});
 
@@ -128,6 +164,7 @@ export default function App() {
     readStorageJson<CartEntry[]>(STORAGE_KEYS.cart, [])
   );
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const [expressCheckoutSignal, setExpressCheckoutSignal] = useState(0);
 
   // Orders & Offline Queue
   const [buyerOrders, setBuyerOrders] = useState<ProduceOrder[]>([]);
@@ -141,6 +178,17 @@ export default function App() {
   const [smsPrefill, setSmsPrefill] = useState('');
   const [smsLogs, setSmsLogs] = useState<SmsLogEntry[]>(() =>
     readStorageJson<SmsLogEntry[]>(STORAGE_KEYS.localSmsLogs, [])
+  );
+
+  // Support Hub & Hybrid Assistant & Quick Order Tracker
+  const [supportTab, setSupportTab] = useState<SupportSectionTab>('about');
+  const [isAssistantModalOpen, setIsAssistantModalOpen] = useState(false);
+  const [isTrackerModalOpen, setIsTrackerModalOpen] = useState(false);
+  const [focusedOrderId, setFocusedOrderId] = useState<string | null>(null);
+  const [quickReceiptOrder, setQuickReceiptOrder] = useState<ProduceOrder | null>(null);
+  const [supportInquiries, setSupportInquiries] = useState<SupportInquiry[]>([]);
+  const [localInquiries, setLocalInquiries] = useState<SupportInquiry[]>(() =>
+    readStorageJson<SupportInquiry[]>(STORAGE_KEYS.localInquiries, [])
   );
 
   // Non-blocking feedback banner
@@ -197,6 +245,13 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.localSmsLogs, JSON.stringify(smsLogs.slice(0, 20)));
   }, [smsLogs]);
+
+  useEffect(() => {
+    localStorage.setItem(
+      STORAGE_KEYS.localInquiries,
+      JSON.stringify(localInquiries.slice(0, 20))
+    );
+  }, [localInquiries]);
 
   // Suggest Low-Bandwidth Mode automatically if browser detects 2g / Save-Data
   useEffect(() => {
@@ -392,6 +447,12 @@ export default function App() {
             channel: data.channel || 'web',
             status: data.status as OrderStatus,
             deliveryNote: data.deliveryNote ? String(data.deliveryNote) : undefined,
+            handoverPinHash: data.handoverPinHash
+              ? String(data.handoverPinHash)
+              : undefined,
+            handoverPinSubmitted: data.handoverPinSubmitted
+              ? String(data.handoverPinSubmitted)
+              : undefined,
             createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
             updatedAtMs: data.updatedAt?.toMillis?.() ?? Date.now(),
           };
@@ -432,6 +493,12 @@ export default function App() {
             channel: data.channel || 'web',
             status: data.status as OrderStatus,
             deliveryNote: data.deliveryNote ? String(data.deliveryNote) : undefined,
+            handoverPinHash: data.handoverPinHash
+              ? String(data.handoverPinHash)
+              : undefined,
+            handoverPinSubmitted: data.handoverPinSubmitted
+              ? String(data.handoverPinSubmitted)
+              : undefined,
             createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
             updatedAtMs: data.updatedAt?.toMillis?.() ?? Date.now(),
           };
@@ -481,21 +548,73 @@ export default function App() {
     void loadSmsLogs();
   }, [authReady, user]);
 
-  // Effective catalog: live Firestore listings -> cached listings -> starter catalog
+  // Subscribe to user's own support inquiries when signed in
+  useEffect(() => {
+    if (!authReady || !user) {
+      setSupportInquiries([]);
+      return;
+    }
+
+    const q = query(
+      collection(db, 'supportInquiries'),
+      where('userId', '==', user.uid),
+      limit(20)
+    );
+
+    const unsubscribe = onSnapshot(
+      q,
+      (snap) => {
+        const next: SupportInquiry[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              userId: String(data.userId || ''),
+              senderName: String(data.senderName || ''),
+              contactChannel: String(data.contactChannel || ''),
+              topic: data.topic as SupportTopic,
+              orderCode: data.orderCode ? String(data.orderCode) : undefined,
+              message: String(data.message || ''),
+              status: (data.status || 'open') as SupportInquiry['status'],
+              createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
+            };
+          })
+          .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+        setSupportInquiries(next);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'supportInquiries');
+      }
+    );
+
+    return unsubscribe;
+  }, [authReady, user]);
+
+  // Effective catalog: live Firestore listings -> cached listings -> starter catalog,
+  // always ensuring Centralized Hub small packs are available for mixed household baskets
   const activeCatalog = useMemo<ProduceListing[]>(() => {
+    const adjustedStarter = STARTER_LISTINGS.map((item) => ({
+      ...item,
+      availableQty: Math.max(
+        0,
+        item.availableQty - (starterStockAdjustments[item.id] || 0)
+      ),
+    }));
     const base =
       liveListings.length > 0
         ? liveListings
         : cachedListings.length > 0
           ? cachedListings
-          : STARTER_LISTINGS.map((item) => ({
-              ...item,
-              availableQty: Math.max(
-                0,
-                item.availableQty - (starterStockAdjustments[item.id] || 0)
-              ),
-            }));
-    return base;
+          : adjustedStarter;
+
+    if (base === adjustedStarter) return base;
+    const existingCodes = new Set(base.map((l) => l.shortcode.toUpperCase()));
+    const missingHubPacks = adjustedStarter.filter(
+      (item) =>
+        item.farmerId === CENTRAL_HUB_ID &&
+        !existingCodes.has(item.shortcode.toUpperCase())
+    );
+    return [...base, ...missingHubPacks];
   }, [liveListings, cachedListings, starterStockAdjustments]);
 
   // Combined deduplicated orders (Firestore + queued offline)
@@ -535,6 +654,9 @@ export default function App() {
       const catMatch =
         selectedCategory === 'All' || item.category === selectedCategory;
       if (!catMatch) return false;
+      const smallPack = isSmallPackListing(item);
+      if (selectedPackSize === 'small_pack' && !smallPack) return false;
+      if (selectedPackSize === 'bulk' && smallPack) return false;
       if (!term) return true;
       return (
         item.title.toLowerCase().includes(term) ||
@@ -543,7 +665,7 @@ export default function App() {
         item.shortcode.toLowerCase().includes(term)
       );
     });
-  }, [activeCatalog, searchQuery, selectedCategory]);
+  }, [activeCatalog, searchQuery, selectedCategory, selectedPackSize]);
 
   const handleSignIn = async () => {
     setAuthError('');
@@ -584,7 +706,61 @@ export default function App() {
     showToast(`Added ${quantity} ${listing.unit} of ${listing.title} to cart.`);
   };
 
+  const handleOrderNow = (listing: ProduceListing, quantity: number) => {
+    if (listing.availableQty <= 0 || listing.availableQty < listing.minOrderQty) {
+      showToast(`${listing.title} is currently out of stock.`);
+      return;
+    }
+    handleAddToCart(listing, quantity);
+    setExpressCheckoutSignal((n) => n + 1);
+    setIsCartOpen(true);
+  };
+
+  const handleAddBasket = (basket: VarietyBasketPreset, openCheckout: boolean) => {
+    const additions: CartEntry[] = [];
+    for (const ref of basket.items) {
+      const listing = activeCatalog.find((l) => l.id === ref.listingId);
+      if (listing && listing.availableQty >= ref.quantity) {
+        additions.push({ listing, quantity: ref.quantity });
+      }
+    }
+    if (additions.length === 0) {
+      showToast(`Items in ${basket.title} are currently out of stock.`);
+      return;
+    }
+    setCart((prev) => {
+      const next = [...prev];
+      for (const add of additions) {
+        const idx = next.findIndex((c) => c.listing.id === add.listing.id);
+        if (idx >= 0) {
+          next[idx] = {
+            ...next[idx],
+            quantity: Math.min(
+              add.listing.availableQty,
+              next[idx].quantity + add.quantity
+            ),
+          };
+        } else {
+          next.push(add);
+        }
+      }
+      return next;
+    });
+    if (openCheckout) {
+      setExpressCheckoutSignal((n) => n + 1);
+      setIsCartOpen(true);
+    } else {
+      showToast(
+        `Added ${basket.title} (${additions.length} Hub small-pack items) to cart.`
+      );
+    }
+  };
+
   const handleUpdateCartQty = (listingId: string, nextQty: number) => {
+    if (nextQty <= 0) {
+      setCart((prev) => prev.filter((c) => c.listing.id !== listingId));
+      return;
+    }
     setCart((prev) =>
       prev.map((c) =>
         c.listing.id === listingId ? { ...c, quantity: nextQty } : c
@@ -596,25 +772,51 @@ export default function App() {
     setCart((prev) => prev.filter((c) => c.listing.id !== listingId));
   };
 
-  const decrementOrderedStock = async (entries: CartEntry[]) => {
+  const handleReorderPastOrder = (order: ProduceOrder) => {
+    const additions: CartEntry[] = [];
+    for (const item of order.items) {
+      const listing = activeCatalog.find((l) => l.id === item.listingId);
+      if (listing && listing.availableQty >= listing.minOrderQty) {
+        additions.push({
+          listing,
+          quantity: Math.min(listing.availableQty, Math.max(listing.minOrderQty, item.quantity)),
+        });
+      }
+    }
+    if (additions.length === 0) {
+      showToast(`Items from order ${order.orderCode} are currently out of stock.`);
+      return;
+    }
+    setCart((prev) => {
+      const next = [...prev];
+      for (const add of additions) {
+        const idx = next.findIndex((c) => c.listing.id === add.listing.id);
+        if (idx >= 0) {
+          next[idx] = {
+            ...next[idx],
+            quantity: Math.min(add.listing.availableQty, next[idx].quantity + add.quantity),
+          };
+        } else {
+          next.push(add);
+        }
+      }
+      return next;
+    });
+    const skippedCount = order.items.length - additions.length;
+    showToast(
+      skippedCount > 0
+        ? `Added ${additions.length} available item(s) from ${order.orderCode} (${skippedCount} unavailable).`
+        : `Added ${additions.length} item(s) from ${order.orderCode} back to cart.`
+    );
+  };
+
+  const applyStarterStockDeductions = (entries: CartEntry[]) => {
     for (const entry of entries) {
       if (entry.listing.isStarterFallback) {
         setStarterStockAdjustments((prev) => ({
           ...prev,
           [entry.listing.id]: (prev[entry.listing.id] || 0) + entry.quantity,
         }));
-        continue;
-      }
-      const nextQty = Math.max(0, entry.listing.availableQty - entry.quantity);
-      if (nextQty < entry.listing.availableQty) {
-        try {
-          await updateDoc(doc(db, 'listings', entry.listing.id), {
-            availableQty: nextQty,
-            updatedAt: serverTimestamp(),
-          });
-        } catch {
-          // Non-blocking if concurrent order reduced stock first
-        }
       }
     }
   };
@@ -634,6 +836,8 @@ export default function App() {
     channel: 'web' | 'sms' | 'offline_sync';
   }): Promise<string> => {
     const orderCode = generateOrderCode();
+    const handoverPin = generateHandoverPin();
+    const handoverPinHash = await computeHandoverPinHash(handoverPin, orderCode);
     const boundedItems = payload.items.slice(0, BLUEPRINT_LIMITS.maxOrderItems).map((c) => ({
       listingId: c.listing.id,
       title: c.listing.title.slice(0, BLUEPRINT_LIMITS.maxTitleLength),
@@ -650,7 +854,11 @@ export default function App() {
       .slice(0, BLUEPRINT_LIMITS.maxSummaryLength);
 
     try {
-      await addDoc(collection(db, 'orders'), {
+      const batch = writeBatch(db);
+      const orderRef = doc(collection(db, 'orders'));
+      const secretRef = doc(db, 'orders', orderRef.id, 'buyerSecrets', 'pin');
+
+      batch.set(orderRef, {
         orderCode,
         buyerId: payload.buyerId,
         buyerName: payload.buyerName.slice(0, BLUEPRINT_LIMITS.maxNameLength),
@@ -672,10 +880,32 @@ export default function App() {
         ...(payload.payerHint ? { payerHint: payload.payerHint } : {}),
         channel: payload.channel,
         status: 'pending',
+        handoverPinHash,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await decrementOrderedStock(payload.items);
+
+      batch.set(secretRef, {
+        buyerId: payload.buyerId,
+        pin: handoverPin,
+        createdAt: serverTimestamp(),
+      });
+
+      for (const entry of payload.items) {
+        if (entry.listing.isStarterFallback) continue;
+        const nextQty = Math.max(0, entry.listing.availableQty - entry.quantity);
+        if (nextQty < entry.listing.availableQty) {
+          batch.update(doc(db, 'listings', entry.listing.id), {
+            availableQty: nextQty,
+            lastOrderId: orderRef.id,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      await batch.commit();
+      saveLocalHandoverPin(orderCode, handoverPin);
+      applyStarterStockDeductions(payload.items);
       return orderCode;
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, 'orders');
@@ -703,6 +933,19 @@ export default function App() {
         : payload.paymentReference
           ? 'receipt_submitted'
           : 'awaiting_payment';
+
+    if (payload.paymentReference) {
+      const normalizedRef = payload.paymentReference.trim().toUpperCase();
+      const duplicateOrder = allOrders.find(
+        (o) => o.paymentReference?.trim().toUpperCase() === normalizedRef
+      );
+      if (duplicateOrder) {
+        showToast(
+          `Payment reference ${normalizedRef} is already linked to order ${duplicateOrder.orderCode}.`
+        );
+        return;
+      }
+    }
 
     if (!isOnline || !user) {
       const queued: QueuedOfflineOrder[] = [];
@@ -738,6 +981,7 @@ export default function App() {
           paymentReference: payload.paymentReference,
           payerHint: payload.payerHint,
           buyerName: payload.buyerName,
+          handoverPin: generateHandoverPin(),
         });
       }
       setOfflineQueue((prev) => [...queued, ...prev]);
@@ -787,7 +1031,13 @@ export default function App() {
       for (const item of offlineQueue) {
         try {
           const orderCode = generateOrderCode();
-          await addDoc(collection(db, 'orders'), {
+          const handoverPin = item.handoverPin || generateHandoverPin();
+          const handoverPinHash = await computeHandoverPinHash(handoverPin, orderCode);
+          const batch = writeBatch(db);
+          const orderRef = doc(collection(db, 'orders'));
+          const secretRef = doc(db, 'orders', orderRef.id, 'buyerSecrets', 'pin');
+
+          batch.set(orderRef, {
             orderCode,
             buyerId: user.uid,
             buyerName: (item.buyerName || user.displayName || 'Buyer').slice(
@@ -812,9 +1062,17 @@ export default function App() {
             ...(item.payerHint ? { payerHint: item.payerHint } : {}),
             channel: item.channel,
             status: 'pending',
+            handoverPinHash,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
+          batch.set(secretRef, {
+            buyerId: user.uid,
+            pin: handoverPin,
+            createdAt: serverTimestamp(),
+          });
+          await batch.commit();
+          saveLocalHandoverPin(orderCode, handoverPin);
           syncedCount += 1;
         } catch {
           remaining.push(item);
@@ -838,7 +1096,7 @@ export default function App() {
   }, [isOnline, authReady, user, offlineQueue.length, syncingQueue, handleSyncOfflineQueue]);
 
   const handleRunSmsCommand = async (rawCommand: string): Promise<string> => {
-    const parsed = parseSmsCommand(rawCommand, activeCatalog, allOrders);
+    const parsed = parseSmsCommand(rawCommand, activeCatalog, allOrders, currency);
     let reply = '';
     let orderCode: string | undefined;
 
@@ -857,7 +1115,7 @@ export default function App() {
           channel: 'sms',
         });
         reply = clampSms(
-          `CONFIRMED ${orderCode}: ${parsed.quantity} ${parsed.listing.unit} ${parsed.listing.title} ($${parsed.totalAmount.toFixed(2)}) via ${parsed.deliveryMode} to ${parsed.landmark}.`
+          `CONFIRMED ${orderCode}: ${parsed.quantity} ${parsed.listing.unit} ${parsed.listing.title} (${formatPrice(parsed.totalAmount)}) via ${parsed.deliveryMode} to ${parsed.landmark}.`
         );
         showToast(`SMS Order ${orderCode} placed in live marketplace.`);
       } else {
@@ -883,11 +1141,12 @@ export default function App() {
           deliveryMode: parsed.deliveryMode,
           deliveryLandmark: parsed.landmark,
           paymentMethod: 'Cash on Delivery',
+          handoverPin: generateHandoverPin(),
           buyerName: user?.displayName || 'SMS Buyer',
         };
         setOfflineQueue((prev) => [queuedItem, ...prev]);
         reply = clampSms(
-          `QUEUED OFFLINE: ${parsed.quantity} ${parsed.listing.unit} ${parsed.listing.shortcode} ($${parsed.totalAmount.toFixed(2)}) -> ${parsed.landmark}. Will sync once online${!user ? ' & signed in' : ''}.`
+          `QUEUED OFFLINE: ${parsed.quantity} ${parsed.listing.unit} ${parsed.listing.shortcode} (${formatPrice(parsed.totalAmount)}) -> ${parsed.landmark}. Will sync once online${!user ? ' & signed in' : ''}.`
         );
       }
     } else if (parsed.intent === 'SELL') {
@@ -920,7 +1179,7 @@ export default function App() {
         }
       } else {
         reply = clampSms(
-          `SMS SELL READY (${parsed.shortcode}): Sign in online to publish ${parsed.quantity} ${parsed.unit} ${parsed.title} at $${parsed.pricePerUnit.toFixed(2)}.`
+          `SMS SELL READY (${parsed.shortcode}): Sign in online to publish ${parsed.quantity} ${parsed.unit} ${parsed.title} at ${formatPrice(parsed.pricePerUnit)}.`
         );
       }
     } else {
@@ -962,21 +1221,40 @@ export default function App() {
   const handleUpdateOrderStatus = async (
     order: ProduceOrder,
     nextStatus: OrderStatus,
-    deliveryNote?: string
+    deliveryNote?: string,
+    handoverPinAttempt?: string
   ) => {
     if (!user) return;
     const orderRef = doc(db, 'orders', order.id);
     const isFarmer = order.farmerId === user.uid;
+
+    if (isFarmer && nextStatus === 'delivered' && order.handoverPinHash) {
+      const cleanAttempt = (handoverPinAttempt || '').trim();
+      if (!/^[0-9]{4}$/.test(cleanAttempt)) {
+        showToast('Enter the buyer’s 4-digit Handover PIN to confirm delivery.');
+        return;
+      }
+      const attemptHash = await computeHandoverPinHash(cleanAttempt, order.orderCode);
+      if (attemptHash !== order.handoverPinHash) {
+        showToast('Handover PIN does not match. Ask the buyer for their 4-digit code.');
+        return;
+      }
+    }
+
     try {
       if (isFarmer) {
         await updateDoc(orderRef, {
           status: nextStatus,
           ...(deliveryNote !== undefined ? { deliveryNote } : {}),
+          ...(nextStatus === 'delivered' && order.handoverPinHash && handoverPinAttempt
+            ? { handoverPinSubmitted: handoverPinAttempt.trim() }
+            : {}),
           updatedAt: serverTimestamp(),
         });
       } else {
         await updateDoc(orderRef, {
           status: nextStatus,
+          ...(deliveryNote !== undefined ? { deliveryNote } : {}),
           updatedAt: serverTimestamp(),
         });
       }
@@ -1004,15 +1282,28 @@ export default function App() {
     receiptCode: string
   ) => {
     if (!user) return;
+    const normalizedRef = receiptCode
+      .trim()
+      .toUpperCase()
+      .slice(0, BLUEPRINT_LIMITS.maxPaymentRefLength);
+    const duplicate = allOrders.find(
+      (o) =>
+        o.id !== order.id &&
+        o.paymentReference?.trim().toUpperCase() === normalizedRef
+    );
+    if (duplicate) {
+      showToast(
+        `Transaction code ${normalizedRef} is already linked to order ${duplicate.orderCode}.`
+      );
+      return;
+    }
     try {
       await updateDoc(doc(db, 'orders', order.id), {
         paymentStatus: 'receipt_submitted',
-        paymentReference: receiptCode
-          .toUpperCase()
-          .slice(0, BLUEPRINT_LIMITS.maxPaymentRefLength),
+        paymentReference: normalizedRef,
         updatedAt: serverTimestamp(),
       });
-      showToast(`Submitted ${order.paymentMethod} receipt ${receiptCode} for ${order.orderCode}.`);
+      showToast(`Submitted ${order.paymentMethod} receipt ${normalizedRef} for ${order.orderCode}.`);
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `orders/${order.id}`);
     }
@@ -1148,7 +1439,10 @@ export default function App() {
   const handleSeedStarterHarvests = async () => {
     if (!user) return;
     try {
-      for (const item of STARTER_LISTINGS) {
+      const farmGateSeeds = STARTER_LISTINGS.filter(
+        (item) => item.farmerId !== CENTRAL_HUB_ID
+      );
+      for (const item of farmGateSeeds) {
         await addDoc(collection(db, 'listings'), {
           farmerId: user.uid,
           farmerName: item.farmerName,
@@ -1176,6 +1470,58 @@ export default function App() {
     }
   };
 
+  const handleSubmitSupportInquiry = async (payload: {
+    senderName: string;
+    contactChannel: string;
+    topic: SupportTopic;
+    orderCode?: string;
+    message: string;
+  }) => {
+    if (!isOnline || !user) {
+      const localItem: SupportInquiry = {
+        id: `local_inq_${Date.now()}`,
+        userId: user?.uid || 'local_guest',
+        senderName: payload.senderName,
+        contactChannel: payload.contactChannel,
+        topic: payload.topic,
+        orderCode: payload.orderCode,
+        message: payload.message,
+        status: 'open',
+        createdAtMs: Date.now(),
+        isLocalOnly: true,
+      };
+      setLocalInquiries((prev) => [localItem, ...prev]);
+      showToast('Support inquiry saved locally on this device.');
+      return;
+    }
+
+    try {
+      await addDoc(collection(db, 'supportInquiries'), {
+        userId: user.uid,
+        senderName: payload.senderName.slice(0, BLUEPRINT_LIMITS.maxNameLength),
+        contactChannel: payload.contactChannel.slice(
+          0,
+          BLUEPRINT_LIMITS.maxContactChannelLength
+        ),
+        topic: payload.topic,
+        ...(payload.orderCode ? { orderCode: payload.orderCode.slice(0, 24) } : {}),
+        message: payload.message.slice(0, BLUEPRINT_LIMITS.maxInquiryMessageLength),
+        status: 'open',
+        createdAt: serverTimestamp(),
+      });
+      showToast('Support inquiry submitted to HarvestLine hub.');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'supportInquiries');
+    }
+  };
+
+  const openSupportSection = (tab: SupportSectionTab) => {
+    setSupportTab(tab);
+    setActiveView('support');
+  };
+
+  const combinedInquiries = [...supportInquiries, ...localInquiries];
+
   const cartCount = cart.reduce((sum, entry) => sum + entry.quantity, 0);
 
   return (
@@ -1183,26 +1529,28 @@ export default function App() {
       {/* Strict 3-Zone Top Bar Contract */}
       <header className="sticky top-0 z-30 bg-[#F8FAF7]/95 backdrop-blur-sm border-b border-[#DCE3DA]">
         <div className="max-w-7xl mx-auto px-4 md:px-8 h-13 md:h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-line brand wordmark */}
+          {/* Zone 1: Single-line brand mark + wordmark */}
           <button
             type="button"
             onClick={() => setActiveView('market')}
-            className="font-display text-xl font-bold tracking-tight text-[#14281D] whitespace-nowrap shrink-0 text-left"
+            className="whitespace-nowrap shrink-0 text-left flex items-center"
           >
-            HarvestLine
+            <BrandLogo size="sm" showWordmark lowBandwidth={lowBandwidth} />
           </button>
 
-          {/* Zone 2: 4 concise single-line nav links */}
+          {/* Zone 2: 6 concise single-line nav links */}
           <nav
             aria-label="Primary Navigation"
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-[#4B5B51]"
+            className="hidden md:flex items-center gap-5 text-sm font-medium text-[#4B5B51]"
           >
             {(
               [
                 { id: 'market', label: 'Market' },
+                { id: 'buy', label: 'Buy Produce' },
                 { id: 'orders', label: 'Orders' },
                 { id: 'sms', label: 'SMS Desk' },
                 { id: 'sell', label: 'Sell Produce' },
+                { id: 'support', label: 'Support' },
               ] as const
             ).map((navItem) => (
               <button
@@ -1220,15 +1568,37 @@ export default function App() {
             ))}
           </nav>
 
-          {/* Zone 3: 1 primary action */}
-          <div className="flex items-center shrink-0">
+          {/* Zone 3: Currency switch + primary cart action */}
+          <div className="flex items-center gap-2 shrink-0">
+            <div
+              role="group"
+              aria-label="Display currency"
+              className="inline-flex items-center p-0.5 rounded-lg border border-[#DCE3DA] bg-[#F8FAF7]"
+            >
+              {(['KES', 'USD'] as const).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => setCurrency(code)}
+                  className={`min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-mono font-bold transition-colors whitespace-nowrap ${
+                    currency === code
+                      ? 'bg-[#14281D] text-white'
+                      : 'text-[#4B5B51] hover:text-[#14281D]'
+                  }`}
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               onClick={() => setIsCartOpen(true)}
-              className="min-h-[40px] md:min-h-[44px] px-4 py-2 rounded-xl bg-[#1B6B3A] text-white text-xs md:text-sm font-semibold hover:bg-[#14532D] transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+              className="min-h-[40px] md:min-h-[44px] px-3.5 md:px-4 py-2 rounded-xl bg-[#1B6B3A] text-white text-xs md:text-sm font-semibold hover:bg-[#14532D] transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
             >
               <ShoppingBag className="w-4 h-4" />
-              <span className="tabular-nums">Order Bag ({cartCount})</span>
+              <span className="tabular-nums">
+                <span className="hidden sm:inline">Order </span>Bag ({cartCount})
+              </span>
             </button>
           </div>
         </div>
@@ -1270,6 +1640,24 @@ export default function App() {
                 {offlineQueue.length} Queued Offline {offlineQueue.length === 1 ? 'Order' : 'Orders'}
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setIsTrackerModalOpen(true)}
+              className="min-h-[40px] px-3.5 py-1.5 rounded-lg border border-[#DCE3DA] bg-white text-[#14281D] font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <Truck className="w-3.5 h-3.5 text-[#1B6B3A]" />
+              <span>Track Order</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsAssistantModalOpen(true)}
+              className="min-h-[40px] px-3.5 py-1.5 rounded-lg border border-[#DCE3DA] bg-white text-[#14281D] font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <Bot className="w-3.5 h-3.5 text-[#1B6B3A]" />
+              <span>Ask Assistant</span>
+            </button>
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -1355,21 +1743,35 @@ export default function App() {
             <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
               <div className="lg:col-span-6 flex flex-col justify-center space-y-5 py-2">
                 <p className="text-xs font-semibold text-[#1B6B3A]">
-                  Direct Farm-to-Buyer Marketplace · Online &amp; SMS Access
+                  Urban Doorstep Groceries · Rural Online &amp; SMS Access
                 </p>
                 <h1 className="font-display text-3xl sm:text-4xl lg:text-[2.85rem] font-bold text-[#14281D] leading-[1.12] tracking-tight text-balance">
-                  Fresh farm harvests ordered online or by plain SMS
+                  Fresh farm groceries delivered to your doorstep—or ordered by SMS
                 </h1>
                 <p className="text-base text-[#4B5B51] leading-relaxed max-w-xl">
-                  Buy directly from smallholder growers with real-time delivery coordination—or switch to zero-image Lite Mode and offline SMS shortcodes when rural mobile coverage drops.
+                  Tap Order Now on any harvest to jump straight into doorstep delivery checkout with M-Pesa, Airtel Money, or Cash on Delivery—or switch to zero-image Lite Mode and offline SMS shortcodes anywhere.
                 </p>
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   <a
                     href="#produce-catalog"
-                    className="min-h-[48px] px-6 py-3 rounded-xl bg-[#1B6B3A] text-white text-sm font-semibold hover:bg-[#14532D] transition-colors inline-flex items-center justify-center whitespace-nowrap"
+                    className="min-h-[48px] px-6 py-3 rounded-xl bg-[#1B6B3A] text-white text-sm font-semibold hover:bg-[#14532D] transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
                   >
-                    Browse Today&apos;s Harvests
+                    <Truck className="w-4 h-4" />
+                    <span>Shop &amp; Express Checkout</span>
                   </a>
+                  {cartCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExpressCheckoutSignal((n) => n + 1);
+                        setIsCartOpen(true);
+                      }}
+                      className="min-h-[48px] px-5 py-3 rounded-xl bg-[#14281D] text-white text-sm font-semibold hover:bg-[#1B6B3A] transition-colors inline-flex items-center gap-2 whitespace-nowrap tabular-nums"
+                    >
+                      <ShoppingBag className="w-4 h-4" />
+                      <span>Checkout Bag ({cartCount})</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setActiveView('sms')}
@@ -1399,7 +1801,7 @@ export default function App() {
                       <div>
                         <span className="text-[#526058]">SMS Gateway</span>
                         <p className="mt-0.5 font-mono font-semibold text-[#14281D]">
-                          +254 700 427 837
+                          {SITE_CONTACT.smsGateway}
                         </p>
                       </div>
                       <div>
@@ -1434,7 +1836,7 @@ export default function App() {
               <div>
                 <p className="text-xs text-[#526058]">Delivery Channels</p>
                 <p className="mt-1 font-mono text-xl font-bold tabular-nums text-[#14281D]">
-                  3 Pickup &amp; Hubs
+                  Doorstep &amp; 3 Hubs
                 </p>
               </div>
               <div>
@@ -1451,18 +1853,62 @@ export default function App() {
               </div>
             </section>
 
+            {/* Centralized Hub: One-Tap Mixed Variety Baskets */}
+            <VarietyBasketsSection
+              baskets={VARIETY_BASKETS}
+              catalog={activeCatalog}
+              lowBandwidth={lowBandwidth}
+              onAddBasket={handleAddBasket}
+              onFilterSmallPacks={() => {
+                setSelectedPackSize('small_pack');
+                setSelectedCategory('All');
+                document
+                  .getElementById('produce-catalog')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+            />
+
             {/* Produce Catalog */}
             <section id="produce-catalog" className="space-y-6">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="relative flex-1 max-w-md">
-                  <Search className="w-4 h-4 text-[#526058] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="search"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search tomatoes, maize, Nakuru, or TOM1..."
-                    className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm bg-white border border-[#DCE3DA] rounded-xl text-[#14281D] focus:outline-none focus:ring-2 focus:ring-[#1B6B3A]"
-                  />
+              <div className="space-y-3">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="relative flex-1 max-w-md">
+                    <Search className="w-4 h-4 text-[#526058] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search tomatoes, maize, Central Hub, or PTOM..."
+                      className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm bg-white border border-[#DCE3DA] rounded-xl text-[#14281D] focus:outline-none focus:ring-2 focus:ring-[#1B6B3A]"
+                    />
+                  </div>
+
+                  <div
+                    role="group"
+                    aria-label="Filter by order pack size"
+                    className="inline-flex items-center gap-1 p-1 bg-[#EDF2EC] rounded-xl self-start"
+                  >
+                    {(
+                      [
+                        { id: 'all', label: 'All Sizes' },
+                        { id: 'small_pack', label: 'Small Packs' },
+                        { id: 'bulk', label: 'Bulk Lots' },
+                      ] as const
+                    ).map((size) => (
+                      <button
+                        key={size.id}
+                        type="button"
+                        onClick={() => setSelectedPackSize(size.id)}
+                        className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+                          selectedPackSize === size.id
+                            ? 'bg-white text-[#14281D] shadow-xs'
+                            : 'text-[#4B5B51] hover:text-[#14281D]'
+                        }`}
+                      >
+                        {size.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
@@ -1486,13 +1932,14 @@ export default function App() {
               {filteredCatalog.length === 0 ? (
                 <div className="bg-white border border-[#DCE3DA] rounded-2xl p-10 text-center">
                   <p className="text-base font-semibold text-[#14281D]">
-                    No produce matches &ldquo;{searchQuery}&rdquo;
+                    No produce matches your current filters
                   </p>
                   <button
                     type="button"
                     onClick={() => {
                       setSearchQuery('');
                       setSelectedCategory('All');
+                      setSelectedPackSize('all');
                     }}
                     className="mt-3 min-h-[44px] px-4 py-2 rounded-xl border border-[#DCE3DA] text-xs font-semibold text-[#1B6B3A] hover:bg-[#F8FAF7]"
                   >
@@ -1505,6 +1952,7 @@ export default function App() {
                   {filteredCatalog.map((item) => {
                     const stock = getStockState(item.availableQty, item.minOrderQty);
                     const isOut = stock.state === 'out_of_stock';
+                    const cartEntry = cart.find((c) => c.listing.id === item.id);
                     return (
                       <div
                         key={item.id}
@@ -1546,18 +1994,62 @@ export default function App() {
                           )}
                         </button>
 
-                        <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
-                          <span className="font-mono text-base font-bold tabular-nums text-[#14281D]">
-                            ${item.pricePerUnit.toFixed(2)}/{item.unit}
+                        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
+                          <span className="font-mono text-base font-bold tabular-nums text-[#14281D] mr-1 whitespace-nowrap">
+                            {formatPrice(item.pricePerUnit)}/{item.unit}
                           </span>
-                          <button
-                            type="button"
-                            disabled={isOut}
-                            onClick={() => handleAddToCart(item, item.minOrderQty)}
-                            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B6B3A] text-white text-xs font-semibold hover:bg-[#14532D] disabled:bg-[#9BA89E] disabled:cursor-not-allowed whitespace-nowrap"
-                          >
-                            {isOut ? 'Out of Stock' : `+ ${item.minOrderQty} ${item.unit}`}
-                          </button>
+                          {isOut ? (
+                            <button
+                              type="button"
+                              disabled
+                              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#9BA89E] text-white text-xs font-semibold cursor-not-allowed whitespace-nowrap"
+                            >
+                              Out of Stock
+                            </button>
+                          ) : cartEntry ? (
+                            <div className="inline-flex items-center border border-[#1B6B3A] rounded-xl bg-[#EDF5F0]">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateCartQty(
+                                    item.id,
+                                    cartEntry.quantity <= item.minOrderQty
+                                      ? 0
+                                      : cartEntry.quantity - 1
+                                  )
+                                }
+                                aria-label={`Decrease quantity for ${item.title}`}
+                                className="min-h-[44px] min-w-[40px] flex items-center justify-center text-[#14532D] hover:bg-[#DCEBDD] rounded-l-xl"
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <span className="px-2.5 text-xs font-mono font-bold tabular-nums text-[#14281D] whitespace-nowrap">
+                                {cartEntry.quantity} {item.unit}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateCartQty(
+                                    item.id,
+                                    Math.min(item.availableQty, cartEntry.quantity + 1)
+                                  )
+                                }
+                                aria-label={`Increase quantity for ${item.title}`}
+                                className="min-h-[44px] min-w-[40px] flex items-center justify-center text-[#14532D] hover:bg-[#DCEBDD] rounded-r-xl"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleAddToCart(item, item.minOrderQty)}
+                              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B6B3A] text-white text-xs font-semibold hover:bg-[#14532D] inline-flex items-center gap-1.5 whitespace-nowrap"
+                            >
+                              <Plus className="w-3.5 h-3.5 shrink-0" />
+                              <span>Add {item.minOrderQty} {item.unit}</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -1569,6 +2061,7 @@ export default function App() {
                   {filteredCatalog.map((item) => {
                     const stock = getStockState(item.availableQty, item.minOrderQty);
                     const isOut = stock.state === 'out_of_stock';
+                    const cartEntry = cart.find((c) => c.listing.id === item.id);
                     return (
                       <article
                         key={item.id}
@@ -1622,14 +2115,19 @@ export default function App() {
                           </div>
                         </div>
 
-                        <div className="px-4 py-3.5 mt-2 border-t border-[#F0F4EE] flex items-center justify-between gap-3">
-                          <div>
-                            <span className="font-mono text-base font-bold tabular-nums text-[#14281D]">
-                              ${item.pricePerUnit.toFixed(2)}
-                            </span>
-                            <span className="text-xs text-[#526058]">
-                              /{item.unit}
-                            </span>
+                        <div className="px-4 py-3.5 mt-2 border-t border-[#F0F4EE] space-y-3">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <div>
+                              <span className="font-mono text-base font-bold tabular-nums text-[#14281D]">
+                                {formatPrice(item.pricePerUnit)}
+                              </span>
+                              <span className="text-xs text-[#526058]">
+                                /{item.unit}
+                              </span>
+                              <span className="block text-[10px] font-mono text-[#6A786E] tabular-nums">
+                                ≈ {formatAltPrice(item.pricePerUnit)}/{item.unit}
+                              </span>
+                            </div>
                             <p
                               className={`text-[11px] font-semibold tabular-nums ${
                                 stock.state === 'out_of_stock'
@@ -1645,21 +2143,76 @@ export default function App() {
                             </p>
                           </div>
 
-                          <button
-                            type="button"
-                            disabled={isOut}
-                            onClick={() => handleAddToCart(item, item.minOrderQty)}
-                            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B6B3A] text-white text-xs font-semibold hover:bg-[#14532D] disabled:bg-[#9BA89E] disabled:cursor-not-allowed transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                          >
-                            {isOut ? (
-                              <span>Out of Stock</span>
-                            ) : (
-                              <>
-                                <Plus className="w-3.5 h-3.5" />
-                                <span>Add {item.minOrderQty} {item.unit}</span>
-                              </>
-                            )}
-                          </button>
+                          {isOut ? (
+                            <button
+                              type="button"
+                              disabled
+                              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#9BA89E] text-white text-xs font-semibold cursor-not-allowed whitespace-nowrap"
+                            >
+                              Out of Stock
+                            </button>
+                          ) : cartEntry ? (
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 inline-flex items-center justify-between border border-[#1B6B3A] rounded-xl bg-[#EDF5F0]">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateCartQty(
+                                      item.id,
+                                      cartEntry.quantity <= item.minOrderQty
+                                        ? 0
+                                        : cartEntry.quantity - 1
+                                    )
+                                  }
+                                  aria-label={`Decrease quantity for ${item.title}`}
+                                  className="min-h-[44px] min-w-[40px] flex items-center justify-center text-[#14532D] hover:bg-[#DCEBDD] rounded-l-xl"
+                                >
+                                  <Minus className="w-3.5 h-3.5" />
+                                </button>
+                                <span className="text-xs font-mono font-bold tabular-nums text-[#14281D] whitespace-nowrap">
+                                  {cartEntry.quantity} {item.unit}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateCartQty(
+                                      item.id,
+                                      Math.min(item.availableQty, cartEntry.quantity + 1)
+                                    )
+                                  }
+                                  aria-label={`Increase quantity for ${item.title}`}
+                                  className="min-h-[44px] min-w-[40px] flex items-center justify-center text-[#14532D] hover:bg-[#DCEBDD] rounded-r-xl"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setIsCartOpen(true)}
+                                className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#14281D] text-white text-xs font-semibold hover:bg-[#1B6B3A] transition-colors whitespace-nowrap"
+                              >
+                                View Cart
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleAddToCart(item, item.minOrderQty)}
+                                className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-[#1B6B3A] text-white text-xs font-semibold hover:bg-[#14532D] transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                              >
+                                <Plus className="w-3.5 h-3.5 shrink-0" />
+                                <span>Add {item.minOrderQty} {item.unit} to Cart</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedProduct(item)}
+                                className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#DCE3DA] bg-white text-[#14281D] text-xs font-semibold hover:bg-[#F1F5EF] transition-colors whitespace-nowrap"
+                              >
+                                Details
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </article>
                     );
@@ -1680,12 +2233,12 @@ export default function App() {
                 </p>
               </div>
               <div>
-                <p className="text-xs font-semibold text-[#1B6B3A]">02. Direct Delivery Chat</p>
+                <p className="text-xs font-semibold text-[#1B6B3A]">02. Urban Doorstep &amp; Hubs</p>
                 <h3 className="mt-1.5 font-display text-lg font-bold text-[#14281D]">
-                  Coordinate junctions &amp; riders
+                  Doorstep drop-off or pickup hubs
                 </h3>
                 <p className="mt-1.5 text-sm text-[#4B5B51] leading-relaxed">
-                  Each order opens a dedicated coordination thread with one-tap status updates from farm packing to market hub drop-off.
+                  City shoppers choose a neighborhood, street address, and delivery window for doorstep drop-off, while regional buyers coordinate junction stages and riders in live chat.
                 </p>
               </div>
               <div>
@@ -1697,14 +2250,70 @@ export default function App() {
                   Drafted orders and SMS commands store safely on-device when signal drops and sync automatically once connected.
                 </p>
               </div>
+              <div className="md:col-span-3 pt-4 border-t border-[#E4EAE2] flex flex-wrap items-center justify-between gap-3 text-xs">
+                <span className="text-[#526058]">
+                  Need help with M-Pesa, SMS shortcodes, or official delivery receipts?
+                </span>
+                <div className="flex flex-wrap items-center gap-4 font-semibold text-[#1B6B3A]">
+                  <button type="button" onClick={() => openSupportSection('about')} className="hover:underline">
+                    About HarvestLine
+                  </button>
+                  <button type="button" onClick={() => openSupportSection('services')} className="hover:underline">
+                    Our Services
+                  </button>
+                  <button type="button" onClick={() => openSupportSection('help')} className="hover:underline">
+                    Help &amp; Guides
+                  </button>
+                  <button type="button" onClick={() => openSupportSection('contact')} className="hover:underline">
+                    Contact Us
+                  </button>
+                  <button type="button" onClick={() => openSupportSection('terms')} className="hover:underline">
+                    Terms of Use
+                  </button>
+                  <button type="button" onClick={() => openSupportSection('privacy')} className="hover:underline">
+                    Privacy Policy
+                  </button>
+                </div>
+              </div>
             </section>
           </div>
+        )}
+
+        {/* VIEW 1B: DEDICATED BUY PRODUCE DESK */}
+        {activeView === 'buy' && (
+          <BuyProduceView
+            catalog={activeCatalog}
+            baskets={VARIETY_BASKETS}
+            cart={cart}
+            recentOrders={allOrders}
+            lowBandwidth={lowBandwidth}
+            isOnline={isOnline}
+            isSignedIn={Boolean(user)}
+            savedPhone={savedPhone}
+            savedLandmark={savedLandmark}
+            onAddToCart={handleAddToCart}
+            onUpdateQty={handleUpdateCartQty}
+            onRemoveItem={handleRemoveCartItem}
+            onClearCart={() => setCart([])}
+            onAddBasket={handleAddBasket}
+            onReorderOrder={handleReorderPastOrder}
+            onSelectProduct={(listing) => setSelectedProduct(listing)}
+            onOpenCheckout={() => setIsCartOpen(true)}
+            onOpenTracker={() => setIsTrackerModalOpen(true)}
+            onOrderViaSms={(cmd) => {
+              setSmsPrefill(cmd);
+              setActiveView('sms');
+            }}
+            onSignInRequest={() => void handleSignIn()}
+            onManageContact={() => setActiveView('sell')}
+          />
         )}
 
         {/* VIEW 2: ORDERS & DELIVERY CHAT */}
         {activeView === 'orders' && (
           <OrdersAndChatView
             orders={allOrders}
+            focusOrderId={focusedOrderId}
             currentUserId={user?.uid || null}
             authReady={authReady}
             isOnline={isOnline}
@@ -1755,13 +2364,73 @@ export default function App() {
             onSeedStarterHarvests={handleSeedStarterHarvests}
           />
         )}
+        {/* VIEW 5: ABOUT, SERVICES, HELP, CONTACT & ASSISTANT */}
+        {activeView === 'support' && (
+          <InfoAndSupportView
+            initialTab={supportTab}
+            listings={activeCatalog}
+            orders={allOrders}
+            inquiries={combinedInquiries}
+            isOnline={isOnline}
+            currentUserId={user?.uid || null}
+            defaultName={user?.displayName || ''}
+            defaultContact={savedPhone || user?.email || ''}
+            onSignInRequest={() => void handleSignIn()}
+            onSubmitInquiry={handleSubmitSupportInquiry}
+            onNavigateView={(view) => setActiveView(view)}
+            onOpenTracker={() => setIsTrackerModalOpen(true)}
+          />
+        )}
       </main>
 
       {/* Clean Footer */}
       <footer className="hidden md:block border-t border-[#DCE3DA] bg-white">
-        <div className="max-w-7xl mx-auto px-8 py-5 flex items-center justify-between text-xs text-[#526058]">
-          <span>HarvestLine — Direct Farm Produce &amp; Rural SMS Marketplace</span>
-          <div className="flex items-center gap-5">
+        <div className="max-w-7xl mx-auto px-8 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-[#526058]">
+          <span className="inline-flex items-center gap-2.5">
+            <BrandLogo
+              size="sm"
+              showWordmark
+              lowBandwidth={lowBandwidth}
+              wordmarkClassName="font-display text-sm font-bold text-[#14281D]"
+            />
+            <span>— Direct Farm Produce &amp; Rural SMS Marketplace</span>
+          </span>
+          <div className="flex flex-wrap items-center gap-5">
+            <button
+              type="button"
+              onClick={() => openSupportSection('about')}
+              className="hover:text-[#14281D]"
+            >
+              About
+            </button>
+            <button
+              type="button"
+              onClick={() => openSupportSection('services')}
+              className="hover:text-[#14281D]"
+            >
+              Services
+            </button>
+            <button
+              type="button"
+              onClick={() => openSupportSection('help')}
+              className="hover:text-[#14281D]"
+            >
+              Help &amp; FAQ
+            </button>
+            <button
+              type="button"
+              onClick={() => openSupportSection('contact')}
+              className="hover:text-[#14281D]"
+            >
+              Contact Us
+            </button>
+            <button
+              type="button"
+              onClick={() => openSupportSection('assistant')}
+              className="hover:text-[#14281D]"
+            >
+              Assistant
+            </button>
             <button
               type="button"
               onClick={() => setActiveView('sms')}
@@ -1771,10 +2440,31 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setActiveView('buy')}
+              className="hover:text-[#14281D]"
+            >
+              Buy Produce
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveView('sell')}
               className="hover:text-[#14281D]"
             >
               Farmer Portal
+            </button>
+            <button
+              type="button"
+              onClick={() => openSupportSection('terms')}
+              className="hover:text-[#14281D]"
+            >
+              Terms of Use
+            </button>
+            <button
+              type="button"
+              onClick={() => openSupportSection('privacy')}
+              className="hover:text-[#14281D]"
+            >
+              Privacy Policy
             </button>
           </div>
         </div>
@@ -1783,14 +2473,16 @@ export default function App() {
       {/* Mobile Bottom Thumb-Zone Tab Bar (60px height, <=15% sticky total) */}
       <nav
         aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-[60px] pb-safe bg-white/95 backdrop-blur-md border-t border-[#DCE3DA] grid grid-cols-4 items-center"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-[60px] pb-safe bg-white/95 backdrop-blur-md border-t border-[#DCE3DA] grid grid-cols-6 items-center"
       >
         {(
           [
             { id: 'market', label: 'Market', Icon: Store },
+            { id: 'buy', label: 'Buy', Icon: ShoppingCart },
             { id: 'orders', label: 'Orders', Icon: ClipboardList },
             { id: 'sms', label: 'SMS', Icon: MessageSquare },
             { id: 'sell', label: 'Sell', Icon: Sprout },
+            { id: 'support', label: 'Help', Icon: LifeBuoy },
           ] as const
         ).map(({ id, label, Icon }) => {
           const active = activeView === id;
@@ -1803,8 +2495,8 @@ export default function App() {
                 active ? 'text-[#1B6B3A] font-semibold' : 'text-[#526058]'
               }`}
             >
-              <Icon className="w-5 h-5" />
-              <span className="text-[11px] leading-none mt-1 tracking-tight">
+              <Icon className="w-[18px] h-[18px]" />
+              <span className="text-[10px] leading-none mt-1 tracking-tight whitespace-nowrap">
                 {label}
               </span>
             </button>
@@ -1812,11 +2504,54 @@ export default function App() {
         })}
       </nav>
 
+      {/* Floating Multi-Item Cart Bar (shows once buyer has added items; mobile-only on Buy page since sticky sidebar is visible on desktop) */}
+      {(activeView === 'market' || activeView === 'buy') && cart.length > 0 && !isCartOpen && (
+        <div
+          className={`fixed bottom-[72px] md:bottom-6 left-4 right-4 md:left-auto md:right-8 z-30 ${
+            activeView === 'buy' ? 'md:hidden' : ''
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => setIsCartOpen(true)}
+            className="w-full md:w-auto min-h-[52px] px-5 py-3 rounded-2xl bg-[#14281D] text-white shadow-lg border border-[#2A4938] hover:bg-[#1B6B3A] transition-colors flex items-center justify-between md:justify-center gap-5"
+          >
+            <span className="inline-flex items-center gap-2.5 text-sm font-semibold">
+              <ShoppingBag className="w-4 h-4 text-[#A7E3B6]" />
+              <span>
+                {cart.length} {cart.length === 1 ? 'item' : 'items'} in cart
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-3">
+              <span className="font-mono text-sm font-bold tabular-nums text-[#E5F4E8]">
+                {formatPrice(
+                  cart.reduce(
+                    (sum, entry) => sum + entry.listing.pricePerUnit * entry.quantity,
+                    0
+                  )
+                )}
+              </span>
+              <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-[#1B6B3A] text-white whitespace-nowrap">
+                Checkout &rarr;
+              </span>
+            </span>
+          </button>
+        </div>
+      )}
+
       {/* Modals & Drawers */}
       <CartDrawer
         isOpen={isCartOpen}
         onClose={() => setIsCartOpen(false)}
         cart={cart}
+        suggestedListings={activeCatalog.filter(
+          (l) =>
+            l.farmerId === CENTRAL_HUB_ID &&
+            l.availableQty >= l.minOrderQty &&
+            !cart.some((c) => c.listing.id === l.id)
+        ).slice(0, 4)}
+        onAddSuggested={(listing) => handleAddToCart(listing, listing.minOrderQty)}
+        focusCheckoutSignal={expressCheckoutSignal}
         onUpdateQty={handleUpdateCartQty}
         onRemoveItem={handleRemoveCartItem}
         onClearCart={() => setCart([])}
@@ -1831,6 +2566,7 @@ export default function App() {
           setSmsPrefill(cmd);
           setActiveView('sms');
         }}
+        onOpenLegalPolicy={(policy) => openSupportSection(policy)}
       />
 
       <ProductDetailModal
@@ -1838,6 +2574,7 @@ export default function App() {
         lowBandwidth={lowBandwidth}
         onClose={() => setSelectedProduct(null)}
         onAddToCart={handleAddToCart}
+        onOrderNow={handleOrderNow}
         onOrderViaSms={(cmd) => {
           setSmsPrefill(cmd);
           setActiveView('sms');
@@ -1869,6 +2606,61 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {isAssistantModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#14281D]/60 backdrop-blur-xs p-4 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="HarvestLine Support Assistant"
+        >
+          <div className="w-full max-w-2xl my-auto space-y-2">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIsAssistantModalOpen(false)}
+                aria-label="Close assistant"
+                className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-white border border-[#DCE3DA] text-xs font-semibold text-[#14281D] inline-flex items-center gap-1.5 hover:bg-[#F8FAF7]"
+              >
+                <X className="w-4 h-4" />
+                <span>Close</span>
+              </button>
+            </div>
+            <SupportChatbot
+              listings={activeCatalog}
+              orders={allOrders}
+              isOnline={isOnline}
+              onJumpToView={(view) => {
+                setActiveView(view);
+                setIsAssistantModalOpen(false);
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      <OrderTrackerModal
+        isOpen={isTrackerModalOpen}
+        onClose={() => setIsTrackerModalOpen(false)}
+        orders={allOrders}
+        isSignedIn={Boolean(user)}
+        isOnline={isOnline}
+        onSignInRequest={() => void handleSignIn()}
+        onOpenOrdersView={(orderId) => {
+          setFocusedOrderId(orderId || null);
+          setActiveView('orders');
+        }}
+        onOpenReceipt={(order) => setQuickReceiptOrder(order)}
+        onTrackViaSms={(cmd) => {
+          setSmsPrefill(cmd);
+          setActiveView('sms');
+        }}
+      />
+
+      <DeliveryReceiptModal
+        order={quickReceiptOrder}
+        onClose={() => setQuickReceiptOrder(null)}
+      />
     </div>
   );
 }

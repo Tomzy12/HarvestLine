@@ -5,6 +5,8 @@ import {
   type ProduceOrder,
   type ProduceUnit,
 } from '../types/marketplace';
+import { SITE_CONTACT } from '../config/siteContact';
+import { formatMoney, type CurrencyCode } from './currency';
 
 export type SmsParsedResult =
   | {
@@ -46,7 +48,7 @@ export type SmsParsedResult =
       replyText: string;
     };
 
-export const HARVESTLINE_SMS_GATEWAY_NUMBER = '+254700427837';
+export const HARVESTLINE_SMS_GATEWAY_NUMBER = SITE_CONTACT.smsGateway.replace(/\s+/g, '');
 
 export function clampSms(text: string): string {
   const clean = text.replace(/\s+/g, ' ').trim();
@@ -96,7 +98,8 @@ function parseQtyAndUnit(token: string): { qty: number; unitHint?: ProduceUnit }
 export function parseSmsCommand(
   rawInput: string,
   listings: ProduceListing[],
-  orders: ProduceOrder[]
+  orders: ProduceOrder[],
+  currency: CurrencyCode = 'KES'
 ): SmsParsedResult {
   const normalized = rawInput.trim().replace(/\s+/g, ' ');
   if (!normalized) {
@@ -119,7 +122,23 @@ export function parseSmsCommand(
     return {
       intent: 'HELP',
       replyText: clampSms(
-        `Codes: ${codes}. Send ORD 2 TOM1 NAKURU STAGE, PRICE TOM1, or STATUS HL-1042.`
+        `Codes: ${codes}. Text PACKS for 1kg small packs & BSK1 basket, ORD 2 PTOM DOOR HOME, or STATUS HL-1042.`
+      ),
+    };
+  }
+
+  if (keyword === 'PACKS' || keyword === 'SMALL' || keyword === 'BASKET' || keyword === 'BASKETS') {
+    const smallItems = listings
+      .filter((l) => l.minOrderQty <= 3 && (l.unit === 'kg' || l.unit === 'bunch' || l.unit === 'liter'))
+      .slice(0, 5)
+      .map((l) => `${l.shortcode}:${formatMoney(l.pricePerUnit, currency)}/${l.unit}`)
+      .join(' ');
+    return {
+      intent: 'HELP',
+      replyText: clampSms(
+        smallItems
+          ? `Hub Small Packs: ${smallItems}. Text ORD 1 PTOM DOOR <ESTATE>.`
+          : 'No small packs listed yet. Text HELP for farm codes.'
       ),
     };
   }
@@ -139,17 +158,20 @@ export function parseSmsCommand(
       intent: 'PRICE',
       listing,
       replyText: clampSms(
-        `${listing.shortcode} ${listing.title}: $${listing.pricePerUnit.toFixed(2)}/${listing.unit}. Stock: ${listing.availableQty}. Min: ${listing.minOrderQty}. Farm: ${listing.district}.`
+        `${listing.shortcode} ${listing.title}: ${formatMoney(listing.pricePerUnit, currency)}/${listing.unit}. Stock: ${listing.availableQty}. Min: ${listing.minOrderQty}. Farm: ${listing.district}.`
       ),
     };
   }
 
-  if (keyword === 'STATUS' || keyword === 'S') {
-    const rawCode = (tokens[1] || '').toUpperCase().replace(/^#/, '');
+  if (keyword === 'STATUS' || keyword === 'TRACK' || keyword === 'S') {
+    const rawCode = (tokens[1] || '')
+      .toUpperCase()
+      .replace(/^#/, '')
+      .replace(/^HL-RCP-/, '');
     if (!rawCode) {
       return {
         intent: 'INVALID',
-        replyText: clampSms('Missing order code. Example: STATUS HL-4821K'),
+        replyText: clampSms('Missing order code. Example: TRACK HL-4821K'),
       };
     }
     const found = orders.find((o) => o.orderCode.toUpperCase() === rawCode);
@@ -168,7 +190,7 @@ export function parseSmsCommand(
       orderCode: found.orderCode,
       matchedOrder: found,
       replyText: clampSms(
-        `${found.orderCode}: ${found.status.toUpperCase()} (${found.deliveryMode} -> ${found.deliveryLandmark}). Total $${found.totalAmount.toFixed(2)}.${notePart}`
+        `${found.orderCode}: ${found.status.toUpperCase()} (${found.deliveryMode} -> ${found.deliveryLandmark}). Total ${formatMoney(found.totalAmount, currency)}.${notePart}`
       ),
     };
   }
@@ -226,6 +248,13 @@ export function parseSmsCommand(
     } else if (rest.toUpperCase().includes('COURIER')) {
       deliveryMode = 'Regional Courier';
       landmark = rest.replace(/courier/i, '').trim() || `${listing.district} Main Road`;
+    } else if (
+      rest.toUpperCase().includes('DOOR') ||
+      rest.toUpperCase().includes('HOME')
+    ) {
+      deliveryMode = 'Doorstep Delivery';
+      landmark =
+        rest.replace(/doorstep|door|home/gi, '').trim() || 'City Doorstep Address';
     }
 
     const totalAmount = Number((qty * listing.pricePerUnit).toFixed(2));
@@ -237,7 +266,7 @@ export function parseSmsCommand(
       landmark: landmark.slice(0, BLUEPRINT_LIMITS.maxLandmarkLength),
       totalAmount,
       replyPreview: clampSms(
-        `Queued ${qty} ${listing.unit} ${listing.title} ($${totalAmount.toFixed(2)}) via ${deliveryMode} to ${landmark}.`
+        `Queued ${qty} ${listing.unit} ${listing.title} (${formatMoney(totalAmount, currency)}) via ${deliveryMode} to ${landmark}.`
       ),
     };
   }
@@ -275,7 +304,7 @@ export function parseSmsCommand(
       district,
       shortcode: shortcode.length >= 3 ? shortcode : `${shortcode}FM`.slice(0, 4),
       replyText: clampSms(
-        `Harvest listed: ${Math.round(parsedQty.qty)} ${unit} ${title} at $${rawPrice.toFixed(2)}/${unit} (${district}). Code: ${shortcode}.`
+        `Harvest listed: ${Math.round(parsedQty.qty)} ${unit} ${title} at ${formatMoney(rawPrice, currency)}/${unit} (${district}). Code: ${shortcode}.`
       ),
     };
   }
