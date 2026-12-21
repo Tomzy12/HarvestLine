@@ -1528,7 +1528,7 @@ export default function App() {
     <div className="min-h-screen bg-[#F8FAF7] text-[#14281D] flex flex-col pb-20 md:pb-0">
       {/* Strict 3-Zone Top Bar Contract */}
       <header className="sticky top-0 z-30 bg-[#F8FAF7]/95 backdrop-blur-sm border-b border-[#DCE3DA]">
-        <div className="max-w-7xl mx-auto px-4 md:px-8 h-13 md:h-16 flex items-center justify-between gap-8">
+        <div className="max-w-7xl mx-auto px-4 md:px-8 h-13 md:h-16 flex items-center justify-between gap-4 lg:gap-8">
           {/* Zone 1: Single-line brand mark + wordmark */}
           <button
             type="button"
@@ -1538,10 +1538,10 @@ export default function App() {
             <BrandLogo size="sm" showWordmark lowBandwidth={lowBandwidth} />
           </button>
 
-          {/* Zone 2: 6 concise single-line nav links */}
+          {/* Zone 2: Concise single-line nav links + Ask Assistant beside Support */}
           <nav
             aria-label="Primary Navigation"
-            className="hidden md:flex items-center gap-5 text-sm font-medium text-[#4B5B51]"
+            className="hidden md:flex items-center gap-3.5 lg:gap-5 text-xs lg:text-sm font-medium text-[#4B5B51]"
           >
             {(
               [
@@ -1566,6 +1566,14 @@ export default function App() {
                 {navItem.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setIsAssistantModalOpen(true)}
+              className="py-1 whitespace-nowrap shrink-0 border-b-2 border-transparent text-[#1B6B3A] font-semibold hover:text-[#14532D] hover:border-[#1B6B3A] transition-colors inline-flex items-center gap-1.5"
+            >
+              <Bot className="w-3.5 h-3.5 shrink-0" />
+              <span>Ask Assistant</span>
+            </button>
           </nav>
 
           {/* Zone 3: Currency switch + primary cart action */}
@@ -1653,7 +1661,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsAssistantModalOpen(true)}
-              className="min-h-[40px] px-3.5 py-1.5 rounded-lg border border-[#DCE3DA] bg-white text-[#14281D] font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              className="md:hidden min-h-[40px] px-3.5 py-1.5 rounded-lg border border-[#DCE3DA] bg-white text-[#14281D] font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
             >
               <Bot className="w-3.5 h-3.5 text-[#1B6B3A]" />
               <span>Ask Assistant</span>
@@ -2384,88 +2392,94 @@ export default function App() {
       </main>
 
       {/* Clean Footer */}
-      <footer className="hidden md:block border-t border-[#DCE3DA] bg-white">
-        <div className="max-w-7xl mx-auto px-8 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-[#526058]">
-          <span className="inline-flex items-center gap-2.5">
-            <BrandLogo
-              size="sm"
-              showWordmark
-              lowBandwidth={lowBandwidth}
-              wordmarkClassName="font-display text-sm font-bold text-[#14281D]"
-            />
-            <span>— Direct Farm Produce &amp; Rural SMS Marketplace</span>
-          </span>
-          <div className="flex flex-wrap items-center gap-5">
-            <button
-              type="button"
-              onClick={() => openSupportSection('about')}
-              className="hover:text-[#14281D]"
-            >
-              About
-            </button>
-            <button
-              type="button"
-              onClick={() => openSupportSection('services')}
-              className="hover:text-[#14281D]"
-            >
-              Services
-            </button>
-            <button
-              type="button"
-              onClick={() => openSupportSection('help')}
-              className="hover:text-[#14281D]"
-            >
-              Help &amp; FAQ
-            </button>
-            <button
-              type="button"
-              onClick={() => openSupportSection('contact')}
-              className="hover:text-[#14281D]"
-            >
-              Contact Us
-            </button>
-            <button
-              type="button"
-              onClick={() => openSupportSection('assistant')}
-              className="hover:text-[#14281D]"
-            >
-              Assistant
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('sms')}
-              className="hover:text-[#14281D]"
-            >
-              SMS Shortcodes
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('buy')}
-              className="hover:text-[#14281D]"
-            >
-              Buy Produce
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('sell')}
-              className="hover:text-[#14281D]"
-            >
-              Farmer Portal
-            </button>
-            <button
-              type="button"
-              onClick={() => openSupportSection('terms')}
-              className="hover:text-[#14281D]"
-            >
-              Terms of Use
-            </button>
-            <button
-              type="button"
-              onClick={() => openSupportSection('privacy')}
-              className="hover:text-[#14281D]"
-            >
-              Privacy Policy
-            </button>
+      <footer className="border-t border-[#DCE3DA] bg-white">
+        <div className="max-w-7xl mx-auto px-4 md:px-8 py-4 md:py-5 space-y-4">
+          <div className="hidden md:flex flex-wrap items-center justify-between gap-4 text-xs text-[#526058]">
+            <span className="inline-flex items-center gap-2.5">
+              <BrandLogo
+                size="sm"
+                showWordmark
+                lowBandwidth={lowBandwidth}
+                wordmarkClassName="font-display text-sm font-bold text-[#14281D]"
+              />
+              <span>— Direct Farm Produce &amp; Rural SMS Marketplace</span>
+            </span>
+            <div className="flex flex-wrap items-center gap-5">
+              <button
+                type="button"
+                onClick={() => openSupportSection('about')}
+                className="hover:text-[#14281D]"
+              >
+                About
+              </button>
+              <button
+                type="button"
+                onClick={() => openSupportSection('services')}
+                className="hover:text-[#14281D]"
+              >
+                Services
+              </button>
+              <button
+                type="button"
+                onClick={() => openSupportSection('help')}
+                className="hover:text-[#14281D]"
+              >
+                Help &amp; FAQ
+              </button>
+              <button
+                type="button"
+                onClick={() => openSupportSection('contact')}
+                className="hover:text-[#14281D]"
+              >
+                Contact Us
+              </button>
+              <button
+                type="button"
+                onClick={() => openSupportSection('assistant')}
+                className="hover:text-[#14281D]"
+              >
+                Assistant
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('sms')}
+                className="hover:text-[#14281D]"
+              >
+                SMS Shortcodes
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('buy')}
+                className="hover:text-[#14281D]"
+              >
+                Buy Produce
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('sell')}
+                className="hover:text-[#14281D]"
+              >
+                Farmer Portal
+              </button>
+              <button
+                type="button"
+                onClick={() => openSupportSection('terms')}
+                className="hover:text-[#14281D]"
+              >
+                Terms of Use
+              </button>
+              <button
+                type="button"
+                onClick={() => openSupportSection('privacy')}
+                className="hover:text-[#14281D]"
+              >
+                Privacy Policy
+              </button>
+            </div>
+          </div>
+
+          <div className="md:pt-3 md:border-t md:border-[#E4EAE2] flex items-center justify-center sm:justify-between text-[11px] text-[#526058] text-center sm:text-left">
+            <p>&copy; 2026 {SITE_CONTACT.legalEntityName}. All rights reserved.</p>
           </div>
         </div>
       </footer>
