@@ -14,6 +14,7 @@ import {
   Clock,
   PackageCheck,
   ArrowLeft,
+  FileCheck2,
 } from 'lucide-react';
 import {
   BLUEPRINT_LIMITS,
@@ -29,6 +30,7 @@ import {
   type PaymentMethod,
   type ProduceListing,
   type RiderProfile,
+  type TradeAgreementTier,
 } from '../types/marketplace';
 import { useCurrency } from '../context/CurrencyContext';
 import {
@@ -37,6 +39,11 @@ import {
   getMatchingRiders,
   recommendVehicles,
 } from '../utils/riderMatching';
+import {
+  AGREEMENT_VERSION,
+  getAgreementTierForCart,
+  getInspectionWindowForItems,
+} from '../utils/tradeAgreement';
 import { RiderSelectorPanel } from './RiderSelectorPanel';
 
 interface CartDrawerProps {
@@ -67,9 +74,12 @@ interface CartDrawerProps {
     paymentMethod: PaymentMethod;
     payerHint?: string;
     paymentReference?: string;
+    agreementTier: TradeAgreementTier;
+    agreementVersion: string;
+    buyerAgreementAccepted: boolean;
   }) => Promise<void>;
   onSwitchToSmsWithPrefill: (command: string) => void;
-  onOpenLegalPolicy?: (policy: 'terms' | 'privacy') => void;
+  onOpenLegalPolicy?: (policy: 'terms' | 'privacy' | 'returns') => void;
   suggestedListings?: ProduceListing[];
   onAddSuggested?: (listing: ProduceListing) => void;
 }
@@ -108,6 +118,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [customDistanceKm, setCustomDistanceKm] = useState<number | null>(null);
   const [selectedVehicle, setSelectedVehicle] = useState<DeliveryVehicleType>('motorcycle');
   const [selectedRider, setSelectedRider] = useState<RiderProfile | null>(null);
+  const [agreementAccepted, setAgreementAccepted] = useState(true);
 
   const checkoutFormRef = useRef<HTMLFormElement | null>(null);
 
@@ -150,6 +161,19 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     [originDistrict, destinationLabel]
   );
   const activeDistanceKm = customDistanceKm ?? estimatedDistanceKm;
+  const agreementTier = useMemo(() => getAgreementTierForCart(cart), [cart]);
+  const isBulkAgreement = agreementTier === 'bulk_binding';
+  const inspectionWindow = useMemo(
+    () =>
+      getInspectionWindowForItems(
+        cart.map((c) => ({
+          title: c.listing.title,
+          unit: c.listing.unit,
+          category: c.listing.category,
+        }))
+      ),
+    [cart]
+  );
 
   const riderRec = useMemo(
     () => recommendVehicles(totalWeightKg, activeDistanceKm),
@@ -229,6 +253,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       }
     }
 
+    if (!agreementAccepted) {
+      setErrorText(
+        isBulkAgreement
+          ? 'Please accept the Bulk Supply Trade Agreement & Return/Reject Policy before placing this order.'
+          : 'Please confirm the Trade Protection & Return/Reject Policy to proceed.'
+      );
+      return;
+    }
+
     if (isOnline && !isSignedIn) {
       onSignInRequest();
       return;
@@ -257,6 +290,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           isMobileMoney && receiptCode.trim()
             ? receiptCode.trim().toUpperCase().slice(0, BLUEPRINT_LIMITS.maxPaymentRefLength)
             : undefined,
+        agreementTier,
+        agreementVersion: AGREEMENT_VERSION,
+        buyerAgreementAccepted: true,
       });
       setReceiptCode('');
       onClose();
@@ -667,6 +703,54 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   )}
                 </div>
 
+                {/* Seller-Buyer Trade Agreement & Anti-Manipulation Protection */}
+                <div
+                  className={`rounded-xl border p-3.5 space-y-2.5 text-xs ${
+                    isBulkAgreement
+                      ? 'bg-[#EDF5F0] border-[#1B6B3A]/40'
+                      : 'bg-[#F8FAF7] border-[#DCE3DA]'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <FileCheck2 className="w-4 h-4 text-[#1B6B3A] shrink-0 mt-0.5" />
+                    <div className="min-w-0 space-y-1">
+                      <p className="font-semibold text-[#14281D]">
+                        {isBulkAgreement
+                          ? `Bulk Supply Trade Agreement (v${AGREEMENT_VERSION})`
+                          : `Order Protection & Return Policy (v${AGREEMENT_VERSION})`}
+                      </p>
+                      <p className="text-[#35473D] leading-relaxed">
+                        {isBulkAgreement
+                          ? 'This bulk order carries a co-signed seller–buyer agreement protecting you against wrong items, short weight, stale stock, or tampering.'
+                          : 'Covers exact item match, fresh condition, and honest weight on delivery.'}{' '}
+                        Inspection window: <strong>{inspectionWindow.label}</strong>. Hold your 4-digit Handover PIN until you verify delivery.
+                      </p>
+                    </div>
+                  </div>
+                  <label className="flex items-start gap-2.5 cursor-pointer pt-1 text-[#14281D]">
+                    <input
+                      type="checkbox"
+                      checked={agreementAccepted}
+                      onChange={(e) => setAgreementAccepted(e.target.checked)}
+                      className="w-4 h-4 mt-0.5 accent-[#1B6B3A] shrink-0"
+                    />
+                    <span className="leading-snug">
+                      I agree to the{' '}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenLegalPolicy?.('returns');
+                        }}
+                        className="font-semibold text-[#1B6B3A] hover:underline"
+                      >
+                        Return, Reject &amp; Trade Agreement Policy
+                      </button>{' '}
+                      covering stale, wrong, short-weighted, or manipulated deliveries.
+                    </span>
+                  </label>
+                </div>
+
                 {errorText && (
                   <p className="text-xs font-medium text-[#B42318] bg-[#FEF3F2] border border-[#FECDCA] rounded-xl px-3.5 py-2.5">
                     {errorText}
@@ -753,8 +837,19 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 className="font-semibold text-[#1B6B3A] hover:underline"
               >
                 Terms of Use
-              </button>{' '}
-              and{' '}
+              </button>
+              ,{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenLegalPolicy?.('returns');
+                }}
+                className="font-semibold text-[#1B6B3A] hover:underline"
+              >
+                Return Policy
+              </button>
+              , and{' '}
               <button
                 type="button"
                 onClick={() => {

@@ -33,6 +33,13 @@ const PRIVACY_HIGHLIGHTS = [
   'We do not sell personal data. You can request access, correction, or deletion anytime via Contact Us.',
 ];
 
+const RETURNS_HIGHLIGHTS = [
+  'Fresh Fish & Seafood: inspect on arrival or within 2 hours (cold-chain chilled condition required).',
+  'Vegetables, Fruits & Dairy: reject on arrival or within 4 hours if wilted, stale, bruised, or wrong item.',
+  'Dry Grains, Legumes & Bulk Sacks: inspect within 24 hours for short weight, moisture, debris, or hidden spoilage.',
+  'Never share your 4-digit Handover PIN until you verify item match, count, weight, freshness, and seals.',
+];
+
 const TERMS_SECTIONS: PolicySection[] = [
   {
     id: 'terms-role',
@@ -183,10 +190,84 @@ const PRIVACY_SECTIONS: PolicySection[] = [
   },
 ];
 
-function buildPlainTextPolicy(kind: 'terms' | 'privacy'): string {
-  const isTerms = kind === 'terms';
-  const title = isTerms ? 'TERMS OF USE' : 'PRIVACY POLICY';
-  const sections = isTerms ? TERMS_SECTIONS : PRIVACY_SECTIONS;
+const RETURNS_SECTIONS: PolicySection[] = [
+  {
+    id: 'returns-eligibility',
+    number: '1',
+    title: 'When You Can Reject or Return an Order',
+    paragraphs: [
+      'Every HarvestLine order—whether a 1 kg urban doorstep pack, cleaned fish by the piece, or a multi-crate wholesale haul—is covered by our anti-manipulation Return & Reject Policy. You may reject items on arrival or file a formal Return/Reject Claim inside Orders if any of the following occurs:',
+    ],
+    bullets: [
+      'Wrong Item or Variety: Delivered produce, fish species, cut, or pack grade differs from what was ordered.',
+      'Stale, Spoiled, or Bad Condition: Items arrive rotten, wilted, bruised, leaking, off-smelling, or unchilled.',
+      'Short Quantity or Underweight: Actual crate, sack, kg, liter, or piece count is less than billed.',
+      'Damaged or Unsealed Packaging: Crushed crates, torn sacks, melted cold-chain ice liners, or broken tamper seals.',
+      'Suspected Product Manipulation: Hidden spoiled stock underneath good top layers, stones/debris filler, or unauthorized substitution.',
+    ],
+  },
+  {
+    id: 'returns-windows',
+    number: '2',
+    title: 'Inspection & Rejection Windows',
+    paragraphs: [
+      'Because farm produce and lake fish are perishable, buyers must inspect deliveries promptly and file claims inside the applicable window:',
+    ],
+    bullets: [
+      'Fresh Fish & Seafood (Whole, Fillets, Wholesale Crates): On arrival or within 2 hours of handover. Keep rejected fish chilled.',
+      'Fresh Vegetables, Fruits & Raw Dairy: On arrival or within 4 hours of handover.',
+      'Dry Grains, Legumes & Cured Tubers (Bulk Sacks / Crates): On arrival or within 24 hours of handover.',
+      'On-Site Rejection: For Cash on Delivery or bulk drops, decline defective lots immediately before releasing the 4-digit Handover PIN.',
+    ],
+  },
+  {
+    id: 'returns-bulk',
+    number: '3',
+    title: 'Bulk Order Seller–Buyer Agreements',
+    paragraphs: [
+      'Orders containing crates, sacks, 10+ units, 45 kg+ total weight, or higher-value wholesale lots automatically generate a binding Seller–Buyer Trade Agreement (AGR-HL-...). Both buyer (at checkout) and seller (before dispatch via Co-Sign Agreement) confirm exact quantity, grade, freshness, and honest weight terms.',
+      'Printable PDF and plain-text copies of the order-specific agreement remain accessible inside Orders for dispute resolution, restaurant accounting, and co-op auditing.',
+    ],
+  },
+  {
+    id: 'returns-remedies',
+    number: '4',
+    title: 'Available Remedies & Resolution Process',
+    paragraphs: [
+      'When a buyer submits a Return/Reject Claim, the seller is notified immediately and the order is flagged as Disputed until resolved. Depending on the issue, buyers may request:',
+    ],
+    bullets: [
+      'Full Refund: For completely wrong, spoiled, or unsafe items returned to the seller or rider.',
+      'Partial Refund / Price Adjustment: When only part of a bulk sack, crate, or basket is affected or short-weighted.',
+      'Replacement Batch: Seller dispatches fresh, matching replacement produce at seller transport cost.',
+      'Reject & Return to Seller: Decline unaccepted goods at the gate with zero buyer charge.',
+    ],
+  },
+  {
+    id: 'returns-evidence',
+    number: '5',
+    title: 'Evidence & Fair Anti-Abuse Safeguards',
+    paragraphs: [
+      'To protect both honest buyers and honest farmers, we recommend noting the rider name/plate, scale reading, seal state, and a brief clear description (or photo note) when filing a claim. Deliberately false rejection claims or repeated seller quality breaches may lead to account review or suspension.',
+    ],
+  },
+];
+
+type LegalPolicyMode = 'terms' | 'privacy' | 'returns';
+
+function buildPlainTextPolicy(kind: LegalPolicyMode): string {
+  const title =
+    kind === 'terms'
+      ? 'TERMS OF USE'
+      : kind === 'privacy'
+        ? 'PRIVACY POLICY'
+        : 'RETURN, REJECT & TRADE AGREEMENT POLICY';
+  const sections =
+    kind === 'terms'
+      ? TERMS_SECTIONS
+      : kind === 'privacy'
+        ? PRIVACY_SECTIONS
+        : RETURNS_SECTIONS;
 
   const lines: string[] = [
     `${SITE_CONTACT.legalEntityName.toUpperCase()} — ${title}`,
@@ -212,8 +293,8 @@ function buildPlainTextPolicy(kind: 'terms' | 'privacy'): string {
 }
 
 interface LegalPoliciesPanelProps {
-  mode: 'terms' | 'privacy';
-  onSwitchMode: (mode: 'terms' | 'privacy') => void;
+  mode: LegalPolicyMode;
+  onSwitchMode: (mode: LegalPolicyMode) => void;
   onOpenContact: () => void;
 }
 
@@ -223,8 +304,17 @@ export const LegalPoliciesPanel: React.FC<LegalPoliciesPanelProps> = ({
   onOpenContact,
 }) => {
   const isTerms = mode === 'terms';
-  const sections = isTerms ? TERMS_SECTIONS : PRIVACY_SECTIONS;
-  const highlights = isTerms ? TERMS_HIGHLIGHTS : PRIVACY_HIGHLIGHTS;
+  const isReturns = mode === 'returns';
+  const sections = isTerms
+    ? TERMS_SECTIONS
+    : isReturns
+      ? RETURNS_SECTIONS
+      : PRIVACY_SECTIONS;
+  const highlights = isTerms
+    ? TERMS_HIGHLIGHTS
+    : isReturns
+      ? RETURNS_HIGHLIGHTS
+      : PRIVACY_HIGHLIGHTS;
 
   const handleDownloadText = () => {
     const content = buildPlainTextPolicy(mode);
@@ -234,7 +324,9 @@ export const LegalPoliciesPanel: React.FC<LegalPoliciesPanelProps> = ({
     link.href = url;
     link.download = isTerms
       ? `HarvestLine-Terms-of-Use-v${SITE_CONTACT.policyVersion}.txt`
-      : `HarvestLine-Privacy-Policy-v${SITE_CONTACT.policyVersion}.txt`;
+      : isReturns
+        ? `HarvestLine-Return-Reject-Policy-v${SITE_CONTACT.policyVersion}.txt`
+        : `HarvestLine-Privacy-Policy-v${SITE_CONTACT.policyVersion}.txt`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -261,11 +353,19 @@ export const LegalPoliciesPanel: React.FC<LegalPoliciesPanelProps> = ({
                 <ShieldCheck className="w-4 h-4" />
               )}
               <span>
-                {isTerms ? 'Marketplace Agreement' : 'Data Protection & Transparency'}
+                {isTerms
+                  ? 'Marketplace Agreement'
+                  : isReturns
+                    ? 'Buyer & Seller Quality Protection'
+                    : 'Data Protection & Transparency'}
               </span>
             </div>
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#14281D] tracking-tight">
-              {isTerms ? 'Terms of Use' : 'Privacy Policy'}
+              {isTerms
+                ? 'Terms of Use'
+                : isReturns
+                  ? 'Return, Reject & Trade Agreement Policy'
+                  : 'Privacy Policy'}
             </h2>
             <p className="text-xs text-[#526058]">
               {SITE_CONTACT.legalEntityName} · Version {SITE_CONTACT.policyVersion} · Effective{' '}
@@ -284,10 +384,14 @@ export const LegalPoliciesPanel: React.FC<LegalPoliciesPanelProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onSwitchMode(isTerms ? 'privacy' : 'terms')}
+              onClick={() =>
+                onSwitchMode(isReturns ? 'terms' : isTerms ? 'returns' : 'returns')
+              }
               className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1B6B3A] text-white text-xs font-semibold hover:bg-[#14532D] inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              <span>Read {isTerms ? 'Privacy Policy' : 'Terms of Use'}</span>
+              <span>
+                Read {isReturns ? 'Terms of Use' : 'Return Policy'}
+              </span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>

@@ -114,6 +114,7 @@ service cloud.firestore {
           'paymentMethod', 'paymentStatus',
           'paymentReference', 'payerHint', 'channel', 'status',
           'deliveryNote', 'handoverPinHash', 'handoverPinSubmitted',
+          'agreementTier', 'agreementVersion', 'buyerAgreementAccepted', 'sellerAgreementAccepted',
           'createdAt', 'updatedAt'
         ])
         && data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 24
@@ -144,6 +145,37 @@ service cloud.firestore {
         && (!('deliveryNote' in data) || (data.deliveryNote is string && data.deliveryNote.size() <= 160))
         && (!('handoverPinHash' in data) || (data.handoverPinHash is string && data.handoverPinHash.size() == 64 && data.handoverPinHash.matches('^[a-f0-9]{64}$')))
         && (!('handoverPinSubmitted' in data) || (data.handoverPinSubmitted is string && data.handoverPinSubmitted.size() == 4 && data.handoverPinSubmitted.matches('^[0-9]{4}$')))
+        && (!('agreementTier' in data) || data.agreementTier in ['standard', 'bulk_binding'])
+        && (!('agreementVersion' in data) || (data.agreementVersion is string && data.agreementVersion.size() >= 1 && data.agreementVersion.size() <= 16))
+        && (!('buyerAgreementAccepted' in data) || data.buyerAgreementAccepted is bool)
+        && (!('sellerAgreementAccepted' in data) || data.sellerAgreementAccepted is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderClaim(data) {
+      return data.keys().hasAll([
+          'orderCode', 'buyerId', 'farmerId', 'reason', 'requestedResolution',
+          'affectedItemTitle', 'affectedQty', 'description', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderCode', 'buyerId', 'farmerId', 'reason', 'requestedResolution',
+          'affectedItemTitle', 'affectedQty', 'description', 'evidenceNote',
+          'sellerResponse', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 24
+        && data.orderCode.matches('^[A-Z0-9\\-]+$')
+        && isValidId(data.buyerId)
+        && isValidId(data.farmerId)
+        && data.reason in ['wrong_item', 'stale_or_spoiled', 'underweight_short', 'damaged_packaging', 'quality_mismatch', 'suspected_tampering']
+        && data.requestedResolution in ['full_refund', 'partial_refund', 'replacement', 'return_to_seller']
+        && data.affectedItemTitle is string && data.affectedItemTitle.size() >= 2 && data.affectedItemTitle.size() <= 80
+        && data.affectedQty is number && data.affectedQty > 0 && data.affectedQty <= 100000
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 400
+        && (!('evidenceNote' in data) || (data.evidenceNote is string && data.evidenceNote.size() <= 180))
+        && (!('sellerResponse' in data) || (data.sellerResponse is string && data.sellerResponse.size() <= 320))
+        && data.status in ['open', 'seller_accepted', 'seller_countered', 'resolved']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -278,6 +310,7 @@ service cloud.firestore {
         && incoming().buyerId == request.auth.uid
         && incoming().status == 'pending'
         && !('handoverPinSubmitted' in incoming())
+        && (!('sellerAgreementAccepted' in incoming()) || incoming().sellerAgreementAccepted == false)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerified() && isValidId(orderId)
@@ -298,8 +331,13 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'status', 'deliveryNote', 'paymentStatus', 'handoverPinSubmitted',
               'assignedRiderName', 'assignedRiderVehiclePlate', 'assignedRiderPhone',
+              'sellerAgreementAccepted',
               'updatedAt'
             ])
+          ) || (
+            existing().farmerId == request.auth.uid
+            && incoming().sellerAgreementAccepted == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['sellerAgreementAccepted', 'updatedAt'])
           ) || (
             existing().buyerId == request.auth.uid
             && incoming().status in ['delivered', 'disputed', 'cancelled']
@@ -347,6 +385,51 @@ service cloud.firestore {
             ) || (
               get(/databases/$(database)/documents/orders/$(orderId)).data.farmerId == request.auth.uid
               && incoming().senderRole == 'farmer'
+            )
+          );
+      }
+
+      match /claims/{claimId} {
+        allow get: if isValidId(orderId) && isValidId(claimId) && isSignedIn() && (
+          existing().buyerId == request.auth.uid || existing().farmerId == request.auth.uid
+        );
+        allow list: if isValidId(orderId) && isSignedIn() && (
+          resource.data.buyerId == request.auth.uid || resource.data.farmerId == request.auth.uid
+        );
+        allow create: if isVerified() && isValidId(orderId) && isValidId(claimId)
+          && isValidOrderClaim(incoming())
+          && incoming().buyerId == request.auth.uid
+          && incoming().status == 'open'
+          && !('sellerResponse' in incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/orders/$(orderId))
+          && get(/databases/$(database)/documents/orders/$(orderId)).data.buyerId == request.auth.uid
+          && get(/databases/$(database)/documents/orders/$(orderId)).data.farmerId == incoming().farmerId
+          && get(/databases/$(database)/documents/orders/$(orderId)).data.orderCode == incoming().orderCode
+          && get(/databases/$(database)/documents/orders/$(orderId)).data.status != 'cancelled';
+        allow update: if isVerified() && isValidId(orderId) && isValidId(claimId)
+          && isValidOrderClaim(incoming())
+          && existing().status != 'resolved'
+          && incoming().orderCode == existing().orderCode
+          && incoming().buyerId == existing().buyerId
+          && incoming().farmerId == existing().farmerId
+          && incoming().reason == existing().reason
+          && incoming().requestedResolution == existing().requestedResolution
+          && incoming().affectedItemTitle == existing().affectedItemTitle
+          && incoming().affectedQty == existing().affectedQty
+          && incoming().description == existing().description
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              existing().farmerId == request.auth.uid
+              && incoming().status in ['seller_accepted', 'seller_countered', 'resolved']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'sellerResponse', 'updatedAt'])
+            ) || (
+              existing().buyerId == request.auth.uid
+              && incoming().status in ['open', 'resolved']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'evidenceNote', 'updatedAt'])
             )
           );
       }

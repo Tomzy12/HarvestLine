@@ -63,6 +63,9 @@ export const BLUEPRINT_LIMITS = {
   maxOrderItems: 10,
   maxContactChannelLength: 80,
   maxInquiryMessageLength: 600,
+  maxClaimDescriptionLength: 400,
+  maxClaimEvidenceLength: 180,
+  maxSellerResponseLength: 320,
 } as const;
 
 export const SUPPORT_TOPICS = [
@@ -255,6 +258,45 @@ export interface RiderProfile {
   etaNote: string;
 }
 
+export type TradeAgreementTier = 'standard' | 'bulk_binding';
+
+export type RejectReason =
+  | 'wrong_item'
+  | 'stale_or_spoiled'
+  | 'underweight_short'
+  | 'damaged_packaging'
+  | 'quality_mismatch'
+  | 'suspected_tampering';
+
+export type ClaimResolution =
+  | 'full_refund'
+  | 'partial_refund'
+  | 'replacement'
+  | 'return_to_seller';
+
+export type ClaimStatus =
+  | 'open'
+  | 'seller_accepted'
+  | 'seller_countered'
+  | 'resolved';
+
+export interface OrderReturnClaim {
+  id: string;
+  orderCode: string;
+  buyerId: string;
+  farmerId: string;
+  reason: RejectReason;
+  requestedResolution: ClaimResolution;
+  affectedItemTitle: string;
+  affectedQty: number;
+  description: string;
+  evidenceNote?: string;
+  sellerResponse?: string;
+  status: ClaimStatus;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
 export interface ProduceOrder {
   id: string;
   orderCode: string;
@@ -283,6 +325,10 @@ export interface ProduceOrder {
   deliveryNote?: string;
   handoverPinHash?: string;
   handoverPinSubmitted?: string;
+  agreementTier?: TradeAgreementTier;
+  agreementVersion?: string;
+  buyerAgreementAccepted?: boolean;
+  sellerAgreementAccepted?: boolean;
   createdAtMs?: number;
   updatedAtMs?: number;
   isOfflineQueued?: boolean;
@@ -339,4 +385,7 @@ export interface QueuedOfflineOrder {
   payerHint?: string;
   buyerName: string;
   handoverPin?: string;
+  agreementTier?: TradeAgreementTier;
+  agreementVersion?: string;
+  buyerAgreementAccepted?: boolean;
 }

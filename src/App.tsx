@@ -56,6 +56,8 @@ import {
   getStockState,
   isSmallPackListing,
   type CartEntry,
+  type ClaimResolution,
+  type ClaimStatus,
   type DeliveryMode,
   type DeliveryVehicleType,
   type OrderStatus,
@@ -67,9 +69,11 @@ import {
   type ProduceOrder,
   type ProduceUnit,
   type QueuedOfflineOrder,
+  type RejectReason,
   type SmsLogEntry,
   type SupportInquiry,
   type SupportTopic,
+  type TradeAgreementTier,
   type VarietyBasketPreset,
 } from './types/marketplace';
 import {
@@ -82,6 +86,10 @@ import {
   generateOrderCode,
   parseSmsCommand,
 } from './utils/smsParser';
+import {
+  AGREEMENT_VERSION,
+  getAgreementTierForCart,
+} from './utils/tradeAgreement';
 import {
   computeHandoverPinHash,
   generateHandoverPin,
@@ -474,6 +482,18 @@ export default function App() {
             handoverPinSubmitted: data.handoverPinSubmitted
               ? String(data.handoverPinSubmitted)
               : undefined,
+            agreementTier: data.agreementTier as TradeAgreementTier | undefined,
+            agreementVersion: data.agreementVersion
+              ? String(data.agreementVersion)
+              : undefined,
+            buyerAgreementAccepted:
+              typeof data.buyerAgreementAccepted === 'boolean'
+                ? data.buyerAgreementAccepted
+                : undefined,
+            sellerAgreementAccepted:
+              typeof data.sellerAgreementAccepted === 'boolean'
+                ? data.sellerAgreementAccepted
+                : undefined,
             createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
             updatedAtMs: data.updatedAt?.toMillis?.() ?? Date.now(),
           };
@@ -540,6 +560,18 @@ export default function App() {
             handoverPinSubmitted: data.handoverPinSubmitted
               ? String(data.handoverPinSubmitted)
               : undefined,
+            agreementTier: data.agreementTier as TradeAgreementTier | undefined,
+            agreementVersion: data.agreementVersion
+              ? String(data.agreementVersion)
+              : undefined,
+            buyerAgreementAccepted:
+              typeof data.buyerAgreementAccepted === 'boolean'
+                ? data.buyerAgreementAccepted
+                : undefined,
+            sellerAgreementAccepted:
+              typeof data.sellerAgreementAccepted === 'boolean'
+                ? data.sellerAgreementAccepted
+                : undefined,
             createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
             updatedAtMs: data.updatedAt?.toMillis?.() ?? Date.now(),
           };
@@ -690,6 +722,9 @@ export default function App() {
       payerHint: q.payerHint,
       channel: q.channel,
       status: 'pending',
+      agreementTier: q.agreementTier,
+      agreementVersion: q.agreementVersion,
+      buyerAgreementAccepted: q.buyerAgreementAccepted,
       createdAtMs: q.createdAtMs,
       isOfflineQueued: true,
     }));
@@ -890,6 +925,9 @@ export default function App() {
     paymentReference?: string;
     payerHint?: string;
     channel: 'web' | 'sms' | 'offline_sync';
+    agreementTier?: TradeAgreementTier;
+    agreementVersion?: string;
+    buyerAgreementAccepted?: boolean;
   }): Promise<string> => {
     const orderCode = generateOrderCode();
     const handoverPin = generateHandoverPin();
@@ -958,6 +996,10 @@ export default function App() {
         channel: payload.channel,
         status: 'pending',
         handoverPinHash,
+        agreementTier:
+          payload.agreementTier || getAgreementTierForCart(payload.items),
+        agreementVersion: payload.agreementVersion || AGREEMENT_VERSION,
+        buyerAgreementAccepted: payload.buyerAgreementAccepted ?? true,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -1003,6 +1045,9 @@ export default function App() {
     paymentMethod: PaymentMethod;
     payerHint?: string;
     paymentReference?: string;
+    agreementTier: TradeAgreementTier;
+    agreementVersion: string;
+    buyerAgreementAccepted: boolean;
   }) => {
     const grouped = new Map<string, CartEntry[]>();
     for (const entry of cart) {
@@ -1079,6 +1124,9 @@ export default function App() {
           payerHint: payload.payerHint,
           buyerName: payload.buyerName,
           handoverPin: generateHandoverPin(),
+          agreementTier: payload.agreementTier,
+          agreementVersion: payload.agreementVersion,
+          buyerAgreementAccepted: payload.buyerAgreementAccepted,
         });
       }
       setOfflineQueue((prev) => [...queued, ...prev]);
@@ -1110,6 +1158,9 @@ export default function App() {
         paymentReference: payload.paymentReference,
         payerHint: payload.payerHint,
         channel: 'web',
+        agreementTier: payload.agreementTier,
+        agreementVersion: payload.agreementVersion,
+        buyerAgreementAccepted: payload.buyerAgreementAccepted,
       });
       codes.push(code);
     }
@@ -1187,6 +1238,9 @@ export default function App() {
             channel: item.channel,
             status: 'pending',
             handoverPinHash,
+            agreementTier: item.agreementTier || 'standard',
+            agreementVersion: item.agreementVersion || AGREEMENT_VERSION,
+            buyerAgreementAccepted: item.buyerAgreementAccepted ?? true,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
@@ -1385,6 +1439,107 @@ export default function App() {
       showToast(`Order ${order.orderCode} updated to ${nextStatus.replace('_', ' ')}.`);
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `orders/${order.id}`);
+    }
+  };
+
+  const handleCoSignAgreement = async (order: ProduceOrder) => {
+    if (!user || order.farmerId !== user.uid) return;
+    try {
+      await updateDoc(doc(db, 'orders', order.id), {
+        sellerAgreementAccepted: true,
+        updatedAt: serverTimestamp(),
+      });
+      showToast(`Trade Agreement AGR-${order.orderCode} co-signed by seller.`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `orders/${order.id}`);
+    }
+  };
+
+  const handleSubmitReturnClaim = async (
+    order: ProduceOrder,
+    payload: {
+      reason: RejectReason;
+      requestedResolution: ClaimResolution;
+      affectedItemTitle: string;
+      affectedQty: number;
+      description: string;
+      evidenceNote?: string;
+    }
+  ) => {
+    if (!user || order.buyerId !== user.uid) return;
+    const claimsPath = `orders/${order.id}/claims`;
+    try {
+      await addDoc(collection(db, claimsPath), {
+        orderCode: order.orderCode,
+        buyerId: user.uid,
+        farmerId: order.farmerId,
+        reason: payload.reason,
+        requestedResolution: payload.requestedResolution,
+        affectedItemTitle: payload.affectedItemTitle.slice(0, 80),
+        affectedQty: Math.max(1, Math.min(100000, Math.round(payload.affectedQty))),
+        description: payload.description.slice(
+          0,
+          BLUEPRINT_LIMITS.maxClaimDescriptionLength
+        ),
+        ...(payload.evidenceNote
+          ? {
+              evidenceNote: payload.evidenceNote.slice(
+                0,
+                BLUEPRINT_LIMITS.maxClaimEvidenceLength
+              ),
+            }
+          : {}),
+        status: 'open',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      if (
+        order.status !== 'delivered' &&
+        order.status !== 'cancelled' &&
+        order.status !== 'disputed'
+      ) {
+        await updateDoc(doc(db, 'orders', order.id), {
+          status: 'disputed',
+          deliveryNote: `Return/reject claim filed: ${payload.reason.replace(/_/g, ' ')}`.slice(
+            0,
+            160
+          ),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      showToast(`Return/Reject claim filed on ${order.orderCode}. Keep your Handover PIN.`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, claimsPath);
+    }
+  };
+
+  const handleRespondReturnClaim = async (
+    order: ProduceOrder,
+    claimId: string,
+    nextStatus: ClaimStatus,
+    sellerResponse?: string
+  ) => {
+    if (!user) return;
+    const claimPath = `orders/${order.id}/claims/${claimId}`;
+    try {
+      const isFarmerActor = order.farmerId === user.uid;
+      await updateDoc(doc(db, 'orders', order.id, 'claims', claimId), {
+        status: nextStatus,
+        ...(isFarmerActor && sellerResponse
+          ? {
+              sellerResponse: sellerResponse.slice(
+                0,
+                BLUEPRINT_LIMITS.maxSellerResponseLength
+              ),
+            }
+          : {}),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(
+        `Claim updated to ${nextStatus.replace(/_/g, ' ')} for ${order.orderCode}.`
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, claimPath);
     }
   };
 
@@ -2455,6 +2610,10 @@ export default function App() {
             onSubmitPaymentReceipt={handleSubmitPaymentReceipt}
             onConfirmPaymentReceived={handleConfirmPaymentReceived}
             onSendMessage={handleSendOrderMessage}
+            onCoSignAgreement={handleCoSignAgreement}
+            onSubmitReturnClaim={handleSubmitReturnClaim}
+            onRespondReturnClaim={handleRespondReturnClaim}
+            onOpenReturnPolicy={() => openSupportSection('returns')}
           />
         )}
 
@@ -2584,6 +2743,13 @@ export default function App() {
                 className="hover:text-[#14281D]"
               >
                 Farmer Portal
+              </button>
+              <button
+                type="button"
+                onClick={() => openSupportSection('returns')}
+                className="hover:text-[#14281D]"
+              >
+                Return Policy
               </button>
               <button
                 type="button"

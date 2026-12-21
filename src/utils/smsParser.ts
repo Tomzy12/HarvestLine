@@ -164,6 +164,23 @@ export function parseSmsCommand(
     };
   }
 
+  if (
+    keyword === 'POLICY' ||
+    keyword === 'RETURN' ||
+    keyword === 'REJECT' ||
+    keyword === 'AGREE'
+  ) {
+    const code = (tokens[1] || '').toUpperCase();
+    return {
+      intent: 'HELP',
+      replyText: clampSms(
+        code && code.startsWith('HL-')
+          ? `To reject ${code}: hold your 4-digit PIN, keep sealed items, open Orders > Reject/Return or call ${SITE_CONTACT.supportPhone}.`
+          : 'Reject Policy: Fish 2h, Produce 4h, Grains 24h. Hold PIN if wrong, stale, short, or tampered. Open Orders > Reject/Return.'
+      ),
+    };
+  }
+
   if (keyword === 'RIDER' || keyword === 'DELIVERY' || keyword === 'TRUCK') {
     const kgRaw = Number((tokens[1] || '10').replace(/[^0-9.]/g, ''));
     const kmRaw = Number((tokens[2] || '12').replace(/[^0-9.]/g, ''));

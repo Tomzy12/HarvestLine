@@ -311,6 +311,21 @@
           "maxLength": 4,
           "pattern": "^[0-9]{4}$"
         },
+        "agreementTier": {
+          "type": "string",
+          "enum": ["standard", "bulk_binding"]
+        },
+        "agreementVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "buyerAgreementAccepted": {
+          "type": "boolean"
+        },
+        "sellerAgreementAccepted": {
+          "type": "boolean"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -480,6 +495,94 @@
         }
       },
       "required": ["buyerId", "pin", "createdAt"]
+    },
+    "OrderReturnClaim": {
+      "title": "OrderReturnClaim",
+      "description": "Buyer return/reject claim for wrong, stale, underweight, or tampered items under a seller-buyer trade agreement.",
+      "type": "object",
+      "properties": {
+        "orderCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "buyerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "farmerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "wrong_item",
+            "stale_or_spoiled",
+            "underweight_short",
+            "damaged_packaging",
+            "quality_mismatch",
+            "suspected_tampering"
+          ]
+        },
+        "requestedResolution": {
+          "type": "string",
+          "enum": ["full_refund", "partial_refund", "replacement", "return_to_seller"]
+        },
+        "affectedItemTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "affectedQty": {
+          "type": "number"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 400
+        },
+        "evidenceNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 180
+        },
+        "sellerResponse": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 320
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "seller_accepted", "seller_countered", "resolved"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderCode",
+        "buyerId",
+        "farmerId",
+        "reason",
+        "requestedResolution",
+        "affectedItemTitle",
+        "affectedQty",
+        "description",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -506,6 +609,10 @@
     "/orders/{orderId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/OrderMessage" },
       "description": "Delivery coordination messages scoped to the order participants."
+    },
+    "/orders/{orderId}/claims/{claimId}": {
+      "schema": { "$ref": "#/entities/OrderReturnClaim" },
+      "description": "Return and reject claims tied to a specific order's trade agreement."
     },
     "/smsLogs/{logId}": {
       "schema": { "$ref": "#/entities/SmsLog" },

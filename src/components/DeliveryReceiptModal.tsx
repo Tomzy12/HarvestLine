@@ -102,6 +102,7 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
       order.paymentReference ? ` | Ref: ${order.paymentReference}` : ''
     }`,
     `Status: ${isConfirmedDelivered ? 'Delivered & Confirmed' : 'Sent Out / In Transit'}`,
+    `Agreement: AGR-${order.orderCode} (${order.agreementTier === 'bulk_binding' ? 'Bulk Supply Agreement' : 'Standard Return Protection'})`,
   ].join('\n');
 
   const handleCopyText = async () => {

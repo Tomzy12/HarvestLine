@@ -24,20 +24,36 @@ import {
   ShieldCheck,
   AlertTriangle,
   Bike,
+  FileCheck2,
+  RotateCcw,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { DeliveryReceiptModal } from './DeliveryReceiptModal';
 import { OrderTrackingTimeline } from './OrderTrackingTimeline';
+import { TradeAgreementModal } from './TradeAgreementModal';
 import { getLocalHandoverPin } from '../utils/handoverCrypto';
 import { VEHICLE_LABEL_MAP } from '../utils/riderMatching';
+import {
+  CLAIM_RESOLUTIONS,
+  CLAIM_RESOLUTION_MAP,
+  REJECT_REASONS,
+  REJECT_REASON_MAP,
+  getAgreementCode,
+  getInspectionWindowForItems,
+  isBulkOrder,
+} from '../utils/tradeAgreement';
 import { useCurrency } from '../context/CurrencyContext';
 import {
   BLUEPRINT_LIMITS,
   MOBILE_MONEY_CHANNELS,
+  type ClaimResolution,
+  type ClaimStatus,
   type OrderMessage,
+  type OrderReturnClaim,
   type OrderStatus,
   type PaymentStatus,
   type ProduceOrder,
+  type RejectReason,
 } from '../types/marketplace';
 
 interface OrdersAndChatViewProps {
@@ -65,6 +81,25 @@ interface OrdersAndChatViewProps {
     role: 'buyer' | 'farmer',
     channel: 'web' | 'sms'
   ) => Promise<void>;
+  onCoSignAgreement?: (order: ProduceOrder) => Promise<void>;
+  onSubmitReturnClaim?: (
+    order: ProduceOrder,
+    payload: {
+      reason: RejectReason;
+      requestedResolution: ClaimResolution;
+      affectedItemTitle: string;
+      affectedQty: number;
+      description: string;
+      evidenceNote?: string;
+    }
+  ) => Promise<void>;
+  onRespondReturnClaim?: (
+    order: ProduceOrder,
+    claimId: string,
+    nextStatus: ClaimStatus,
+    sellerResponse?: string
+  ) => Promise<void>;
+  onOpenReturnPolicy?: () => void;
 }
 
 const QUICK_DELIVERY_REPLIES = [
@@ -162,6 +197,10 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
   onSubmitPaymentReceipt,
   onConfirmPaymentReceived,
   onSendMessage,
+  onCoSignAgreement,
+  onSubmitReturnClaim,
+  onRespondReturnClaim,
+  onOpenReturnPolicy,
 }) => {
   const { formatPrice, formatAltPrice } = useCurrency();
   const [filterTab, setFilterTab] = useState<'all' | 'active' | 'completed'>('all');
@@ -170,6 +209,7 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
     focusOrderId ?? orders[0]?.id ?? null
   );
   const [messages, setMessages] = useState<OrderMessage[]>([]);
+  const [claims, setClaims] = useState<OrderReturnClaim[]>([]);
   const [messageText, setMessageText] = useState('');
   const [deliveryNoteDraft, setDeliveryNoteDraft] = useState('');
   const [landmarkDraft, setLandmarkDraft] = useState('');
@@ -179,6 +219,18 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
   const [sendingMsg, setSendingMsg] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [receiptOrder, setReceiptOrder] = useState<ProduceOrder | null>(null);
+  const [agreementOrder, setAgreementOrder] = useState<ProduceOrder | null>(null);
+  const [showClaimForm, setShowClaimForm] = useState(false);
+  const [claimReason, setClaimReason] = useState<RejectReason>('stale_or_spoiled');
+  const [claimResolution, setClaimResolution] =
+    useState<ClaimResolution>('full_refund');
+  const [claimItemTitle, setClaimItemTitle] = useState('');
+  const [claimQty, setClaimQty] = useState('1');
+  const [claimDescription, setClaimDescription] = useState('');
+  const [claimEvidence, setClaimEvidence] = useState('');
+  const [submittingClaim, setSubmittingClaim] = useState(false);
+  const [sellerReplyDrafts, setSellerReplyDrafts] = useState<Record<string, string>>({});
+  const [coSigningOrder, setCoSigningOrder] = useState(false);
 
   const normalizedSearch = orderSearch
     .trim()
@@ -227,6 +279,11 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
       setLandmarkDraft(activeOrder.deliveryLandmark || '');
       setReceiptDraft(activeOrder.paymentReference || '');
       setHandoverPinDraft('');
+      setShowClaimForm(false);
+      setClaimItemTitle(activeOrder.items[0]?.title || '');
+      setClaimQty(String(activeOrder.items[0]?.quantity || 1));
+      setClaimDescription('');
+      setClaimEvidence('');
     }
   }, [activeOrder?.id]);
 
@@ -308,6 +365,56 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
       },
       (error) => {
         handleFirestoreError(error, OperationType.LIST, msgPath);
+      }
+    );
+
+    return unsubscribe;
+  }, [authReady, currentUserId, activeOrder?.id, activeOrder?.isOfflineQueued]);
+
+  useEffect(() => {
+    if (
+      !authReady ||
+      !currentUserId ||
+      !activeOrder ||
+      activeOrder.isOfflineQueued
+    ) {
+      setClaims([]);
+      return;
+    }
+
+    const claimPath = `orders/${activeOrder.id}/claims`;
+    const q = query(
+      collection(db, claimPath),
+      orderBy('createdAt', 'desc'),
+      limit(20)
+    );
+
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const next: OrderReturnClaim[] = snapshot.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            orderCode: String(data.orderCode || ''),
+            buyerId: String(data.buyerId || ''),
+            farmerId: String(data.farmerId || ''),
+            reason: data.reason as RejectReason,
+            requestedResolution: data.requestedResolution as ClaimResolution,
+            affectedItemTitle: String(data.affectedItemTitle || ''),
+            affectedQty: Number(data.affectedQty || 1),
+            description: String(data.description || ''),
+            evidenceNote: data.evidenceNote ? String(data.evidenceNote) : undefined,
+            sellerResponse: data.sellerResponse ? String(data.sellerResponse) : undefined,
+            status: (data.status || 'open') as ClaimStatus,
+            createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
+            updatedAtMs: data.updatedAt?.toMillis?.() ?? Date.now(),
+          };
+        });
+        setClaims(next);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, claimPath);
       }
     );
 
@@ -571,6 +678,75 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                     </div>
                   </div>
                 )}
+
+                {/* Seller-Buyer Trade Agreement & Anti-Manipulation Card */}
+                {(() => {
+                  const bulkOrder = isBulkOrder(activeOrder);
+                  const inspectionWin = getInspectionWindowForItems(activeOrder.items);
+                  const agreementRef = getAgreementCode(activeOrder.orderCode);
+                  const sellerSigned = Boolean(activeOrder.sellerAgreementAccepted);
+                  return (
+                    <div
+                      className={`rounded-xl border p-4 space-y-3 ${
+                        bulkOrder
+                          ? 'bg-[#EDF5F0] border-[#1B6B3A]/40'
+                          : 'bg-[#F8FAF7] border-[#DCE3DA]'
+                      }`}
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-start gap-2.5 min-w-0 text-xs">
+                          <FileCheck2 className="w-4 h-4 text-[#1B6B3A] shrink-0 mt-0.5" />
+                          <div className="space-y-0.5 min-w-0">
+                            <p className="font-semibold text-[#14281D]">
+                              {bulkOrder
+                                ? 'Bulk Supply Trade Agreement'
+                                : 'Order Protection & Return Policy'}{' '}
+                              <span className="font-mono font-normal text-[#526058]">
+                                · {agreementRef}
+                              </span>
+                            </p>
+                            <p className="text-[#4B5B51]">
+                              Buyer: <strong>Signed</strong> · Seller:{' '}
+                              <strong className={sellerSigned ? 'text-[#1B6B3A]' : 'text-[#7A4100]'}>
+                                {sellerSigned ? 'Co-Signed' : 'Pending Co-Signature'}
+                              </strong>
+                            </p>
+                            <p className="text-[#526058]">
+                              Inspection window: <strong>{inspectionWin.label}</strong> ({inspectionWin.categoryNote})
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {isFarmer && !sellerSigned && onCoSignAgreement && !activeOrder.isOfflineQueued && isOnline && !isTerminal && (
+                            <button
+                              type="button"
+                              disabled={coSigningOrder}
+                              onClick={async () => {
+                                setCoSigningOrder(true);
+                                try {
+                                  await onCoSignAgreement(activeOrder);
+                                } finally {
+                                  setCoSigningOrder(false);
+                                }
+                              }}
+                              className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#1B6B3A] text-white text-xs font-semibold hover:bg-[#14532D] whitespace-nowrap"
+                            >
+                              {coSigningOrder ? 'Signing...' : 'Co-Sign Agreement'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setAgreementOrder(activeOrder)}
+                            className="min-h-[38px] px-3 py-1.5 rounded-lg border border-[#DCE3DA] bg-white text-[#14281D] text-xs font-semibold hover:bg-[#F1F5EF] whitespace-nowrap"
+                          >
+                            View Agreement
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Online Delivery Receipt Bar (unlocked once sent out or confirmed delivered) */}
                 {(activeOrder.status === 'delivered' || activeOrder.status === 'in_transit') && (
@@ -902,6 +1078,306 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                     )}
                   </div>
                 )}
+
+                {/* Return / Reject Claims & Anti-Manipulation Panel */}
+                {!activeOrder.isOfflineQueued &&
+                  activeOrder.status !== 'cancelled' &&
+                  (isBuyer || claims.length > 0) && (
+                    <div className="rounded-xl border border-[#DCE3DA] bg-white p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-[#14281D]">
+                          <RotateCcw className="w-4 h-4 text-[#7A4100]" />
+                          <span>
+                            Return, Reject &amp; Quality Claims ({claims.length})
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {onOpenReturnPolicy && (
+                            <button
+                              type="button"
+                              onClick={onOpenReturnPolicy}
+                              className="text-[11px] font-semibold text-[#1B6B3A] hover:underline"
+                            >
+                              Policy
+                            </button>
+                          )}
+                          {isBuyer && isOnline && onSubmitReturnClaim && (
+                            <button
+                              type="button"
+                              onClick={() => setShowClaimForm((prev) => !prev)}
+                              className="min-h-[36px] px-3 py-1 rounded-lg border border-[#F5D0A9] bg-[#FEF7EC] text-[#7A4100] text-xs font-semibold hover:bg-[#FCEAD0] whitespace-nowrap"
+                            >
+                              {showClaimForm ? 'Close Form' : 'Reject / Return Item'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {showClaimForm && isBuyer && onSubmitReturnClaim && (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            if (claimDescription.trim().length < 5) return;
+                            setSubmittingClaim(true);
+                            try {
+                              await onSubmitReturnClaim(activeOrder, {
+                                reason: claimReason,
+                                requestedResolution: claimResolution,
+                                affectedItemTitle: (
+                                  claimItemTitle ||
+                                  activeOrder.items[0]?.title ||
+                                  activeOrder.summaryText
+                                ).slice(0, 80),
+                                affectedQty: Math.max(1, Number(claimQty) || 1),
+                                description: claimDescription
+                                  .trim()
+                                  .slice(0, BLUEPRINT_LIMITS.maxClaimDescriptionLength),
+                                evidenceNote:
+                                  claimEvidence
+                                    .trim()
+                                    .slice(0, BLUEPRINT_LIMITS.maxClaimEvidenceLength) ||
+                                  undefined,
+                              });
+                              setShowClaimForm(false);
+                              setClaimDescription('');
+                              setClaimEvidence('');
+                            } finally {
+                              setSubmittingClaim(false);
+                            }
+                          }}
+                          className="bg-[#FEF7EC] border border-[#F5D0A9] rounded-xl p-3.5 space-y-3 text-xs"
+                        >
+                          <p className="text-[#7A4100] leading-relaxed">
+                            Hold your 4-digit Handover PIN and describe any wrong item, stale condition, short weight, or tampering.
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="block font-semibold text-[#14281D] mb-1">
+                                Reason
+                              </label>
+                              <select
+                                value={claimReason}
+                                onChange={(e) => {
+                                  const next = e.target.value as RejectReason;
+                                  setClaimReason(next);
+                                  const match = REJECT_REASONS.find((r) => r.id === next);
+                                  if (match) setClaimResolution(match.recommendedResolution);
+                                }}
+                                className="w-full min-h-[40px] px-2.5 py-1.5 bg-white border border-[#DCE3DA] rounded-lg text-[#14281D]"
+                              >
+                                {REJECT_REASONS.map((r) => (
+                                  <option key={r.id} value={r.id}>
+                                    {r.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-[#14281D] mb-1">
+                                Requested Remedy
+                              </label>
+                              <select
+                                value={claimResolution}
+                                onChange={(e) =>
+                                  setClaimResolution(e.target.value as ClaimResolution)
+                                }
+                                className="w-full min-h-[40px] px-2.5 py-1.5 bg-white border border-[#DCE3DA] rounded-lg text-[#14281D]"
+                              >
+                                {CLAIM_RESOLUTIONS.map((res) => (
+                                  <option key={res.id} value={res.id}>
+                                    {res.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-[#14281D] mb-1">
+                                Affected Item
+                              </label>
+                              <select
+                                value={claimItemTitle}
+                                onChange={(e) => setClaimItemTitle(e.target.value)}
+                                className="w-full min-h-[40px] px-2.5 py-1.5 bg-white border border-[#DCE3DA] rounded-lg text-[#14281D]"
+                              >
+                                {activeOrder.items.map((it, idx) => (
+                                  <option key={`${it.listingId}_${idx}`} value={it.title}>
+                                    {it.title} ({it.quantity} {it.unit})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-[#14281D] mb-1">
+                                Affected Quantity
+                              </label>
+                              <input
+                                type="number"
+                                min="1"
+                                max="10000"
+                                value={claimQty}
+                                onChange={(e) => setClaimQty(e.target.value)}
+                                className="w-full min-h-[40px] px-3 py-1.5 font-mono bg-white border border-[#DCE3DA] rounded-lg text-[#14281D]"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block font-semibold text-[#14281D] mb-1">
+                              What happened? (Required)
+                            </label>
+                            <textarea
+                              rows={2}
+                              required
+                              minLength={5}
+                              maxLength={BLUEPRINT_LIMITS.maxClaimDescriptionLength}
+                              value={claimDescription}
+                              onChange={(e) => setClaimDescription(e.target.value)}
+                              placeholder="e.g., Ordered fresh Nile tilapia but 1 crate arrived unchilled with soft flesh / short by 3 kg."
+                              className="w-full px-3 py-2 bg-white border border-[#DCE3DA] rounded-lg text-[#14281D]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-semibold text-[#14281D] mb-1">
+                              Evidence Note (Optional: scale reading, broken seal, rider plate)
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={BLUEPRINT_LIMITS.maxClaimEvidenceLength}
+                              value={claimEvidence}
+                              onChange={(e) => setClaimEvidence(e.target.value)}
+                              placeholder="e.g., Weighed 19 kg instead of 22 kg at gate with rider KDJ 319M"
+                              className="w-full min-h-[40px] px-3 py-1.5 bg-white border border-[#DCE3DA] rounded-lg text-[#14281D]"
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={submittingClaim || claimDescription.trim().length < 5}
+                            className="min-h-[40px] px-4 py-1.5 rounded-lg bg-[#7A4100] text-white font-semibold hover:bg-[#5E3200] disabled:opacity-50"
+                          >
+                            {submittingClaim ? 'Filing Claim...' : 'Submit Reject / Return Claim'}
+                          </button>
+                        </form>
+                      )}
+
+                      {claims.length > 0 && (
+                        <div className="space-y-2.5">
+                          {claims.map((claim) => {
+                            const replyText = sellerReplyDrafts[claim.id] || '';
+                            const badgeColor =
+                              claim.status === 'resolved'
+                                ? 'text-[#14532D]'
+                                : claim.status === 'seller_accepted'
+                                  ? 'text-[#1B6B3A]'
+                                  : 'text-[#B42318]';
+                            return (
+                              <div
+                                key={claim.id}
+                                className="rounded-xl border border-[#E4EAE2] bg-[#F8FAF7] p-3.5 text-xs space-y-2"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-semibold text-[#14281D]">
+                                    {REJECT_REASON_MAP[claim.reason] || claim.reason}
+                                  </span>
+                                  <span className={`font-semibold uppercase ${badgeColor}`}>
+                                    {claim.status.replace('_', ' ')}
+                                  </span>
+                                </div>
+                                <p className="text-[#4B5B51]">
+                                  Item: <strong>{claim.affectedItemTitle}</strong> (Qty:{' '}
+                                  {claim.affectedQty}) · Remedy:{' '}
+                                  <strong>
+                                    {CLAIM_RESOLUTION_MAP[claim.requestedResolution] ||
+                                      claim.requestedResolution}
+                                  </strong>
+                                </p>
+                                <p className="text-[#14281D] leading-relaxed">
+                                  {claim.description}
+                                </p>
+                                {claim.evidenceNote && (
+                                  <p className="text-[#526058] font-mono text-[11px]">
+                                    Evidence: {claim.evidenceNote}
+                                  </p>
+                                )}
+                                {claim.sellerResponse && (
+                                  <p className="bg-white border border-[#DCE3DA] rounded-lg px-3 py-2 text-[#14532D]">
+                                    <strong>Seller Response:</strong> {claim.sellerResponse}
+                                  </p>
+                                )}
+
+                                {claim.status !== 'resolved' && isOnline && onRespondReturnClaim && (
+                                  <div className="pt-1 space-y-2">
+                                    {isFarmer && (
+                                      <>
+                                        <input
+                                          type="text"
+                                          value={replyText}
+                                          onChange={(e) =>
+                                            setSellerReplyDrafts((prev) => ({
+                                              ...prev,
+                                              [claim.id]: e.target.value,
+                                            }))
+                                          }
+                                          maxLength={BLUEPRINT_LIMITS.maxSellerResponseLength}
+                                          placeholder="Write replacement/refund plan or inspection response..."
+                                          className="w-full min-h-[38px] px-3 py-1.5 bg-white border border-[#DCE3DA] rounded-lg text-[#14281D]"
+                                        />
+                                        <div className="flex flex-wrap gap-2">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              void onRespondReturnClaim(
+                                                activeOrder,
+                                                claim.id,
+                                                'seller_accepted',
+                                                replyText.trim() ||
+                                                  'Claim accepted — arranging requested remedy.'
+                                              )
+                                            }
+                                            className="min-h-[36px] px-3 py-1 rounded-lg bg-[#1B6B3A] text-white font-semibold hover:bg-[#14532D]"
+                                          >
+                                            Accept Claim
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              void onRespondReturnClaim(
+                                                activeOrder,
+                                                claim.id,
+                                                'seller_countered',
+                                                replyText.trim() ||
+                                                  'Proposing partial adjustment — let us agree in chat.'
+                                              )
+                                            }
+                                            className="min-h-[36px] px-3 py-1 rounded-lg border border-[#DCE3DA] bg-white text-[#14281D] font-semibold hover:bg-[#EDF2EC]"
+                                          >
+                                            Counter / Respond
+                                          </button>
+                                        </div>
+                                      </>
+                                    )}
+                                    {isBuyer && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void onRespondReturnClaim(
+                                            activeOrder,
+                                            claim.id,
+                                            'resolved'
+                                          )
+                                        }
+                                        className="min-h-[36px] px-3 py-1 rounded-lg bg-[#14281D] text-white font-semibold hover:bg-[#1B6B3A]"
+                                      >
+                                        Mark Claim Resolved
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
               </div>
 
               {/* Delivery Coordination Messages */}
@@ -993,6 +1469,14 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
       <DeliveryReceiptModal
         order={receiptOrder}
         onClose={() => setReceiptOrder(null)}
+      />
+
+      <TradeAgreementModal
+        order={agreementOrder}
+        isFarmerView={Boolean(agreementOrder && agreementOrder.farmerId === currentUserId)}
+        onClose={() => setAgreementOrder(null)}
+        onCoSign={onCoSignAgreement}
+        onOpenPolicy={onOpenReturnPolicy}
       />
     </section>
   );

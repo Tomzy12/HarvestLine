@@ -31,6 +31,7 @@ export type SupportSectionTab =
   | 'help'
   | 'contact'
   | 'assistant'
+  | 'returns'
   | 'terms'
   | 'privacy';
 
@@ -101,7 +102,14 @@ const HELP_ARTICLES = [
     category: 'Doorstep & Variety',
     question: 'Can I buy small quantities of many different items in one order?',
     answer:
-      'Yes! Use the One-Tap Variety Baskets at the top of the Market or filter the catalog to "Small Packs" to pick exact household amounts (1 kg, 1 bunch, 1 liter) from the HarvestLine Central Hub. All Central Hub small-pack items combine into one order code, one payment reference, one 4-digit handover PIN, and one doorstep drop.',
+      'Yes! Use the One-Tap Variety Baskets at the top of the Market or filter the catalog to "Small Packs" to pick exact household amounts (1 kg, 1 bunch, 1 liter, or fish per piece) from the HarvestLine Central Hub. All Central Hub small-pack items combine into one order code, one payment reference, one 4-digit handover PIN, and one doorstep drop.',
+  },
+  {
+    id: 'return-reject-policy',
+    category: 'Agreements & Returns',
+    question: 'What if delivered produce or fish is wrong, stale, short-weighted, or tampered with?',
+    answer:
+      'Withhold your 4-digit Handover PIN and open Orders -> Reject / Return Item. Fresh fish has a 2-hour inspection window, fresh produce/dairy has 4 hours, and dry bulk grains/tubers have 24 hours. Bulk orders automatically attach a co-signed Seller–Buyer Trade Agreement (AGR-HL-...) documenting exact items, quantities, and anti-manipulation terms.',
   },
 ];
 
@@ -198,6 +206,7 @@ export const InfoAndSupportView: React.FC<InfoAndSupportViewProps> = ({
               { id: 'help', label: 'Help & FAQ' },
               { id: 'contact', label: 'Contact Us' },
               { id: 'assistant', label: 'Assistant' },
+              { id: 'returns', label: 'Return Policy' },
               { id: 'terms', label: 'Terms of Use' },
               { id: 'privacy', label: 'Privacy Policy' },
             ] as const
@@ -658,8 +667,8 @@ export const InfoAndSupportView: React.FC<InfoAndSupportViewProps> = ({
         />
       )}
 
-      {/* TAB 6 & 7: TERMS OF USE & PRIVACY POLICY */}
-      {(activeTab === 'terms' || activeTab === 'privacy') && (
+      {/* TAB 6, 7 & 8: RETURN POLICY, TERMS OF USE & PRIVACY POLICY */}
+      {(activeTab === 'returns' || activeTab === 'terms' || activeTab === 'privacy') && (
         <LegalPoliciesPanel
           mode={activeTab}
           onSwitchMode={(nextMode) => setActiveTab(nextMode)}
