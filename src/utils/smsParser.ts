@@ -81,7 +81,7 @@ function findListingByToken(token: string, listings: ProduceListing[]): ProduceL
 }
 
 function parseQtyAndUnit(token: string): { qty: number; unitHint?: ProduceUnit } | null {
-  const match = token.trim().match(/^(\d+(?:\.\d+)?)(KG|CRATE|CRATES|SACK|SACKS|LITER|LITERS|L|BUNCH|BUNCHES)?$/i);
+  const match = token.trim().match(/^(\d+(?:\.\d+)?)(KG|CRATE|CRATES|SACK|SACKS|LITER|LITERS|L|BUNCH|BUNCHES|PIECE|PIECES|PC|PCS)?$/i);
   if (!match) return null;
   const qty = Number(match[1]);
   if (!Number.isFinite(qty) || qty <= 0) return null;
@@ -92,6 +92,7 @@ function parseQtyAndUnit(token: string): { qty: number; unitHint?: ProduceUnit }
   else if (rawUnit === 'SACK' || rawUnit === 'SACKS') unitHint = 'sack';
   else if (rawUnit === 'LITER' || rawUnit === 'LITERS' || rawUnit === 'L') unitHint = 'liter';
   else if (rawUnit === 'BUNCH' || rawUnit === 'BUNCHES') unitHint = 'bunch';
+  else if (rawUnit === 'PIECE' || rawUnit === 'PIECES' || rawUnit === 'PC' || rawUnit === 'PCS') unitHint = 'piece';
   return { qty, unitHint };
 }
 
@@ -129,7 +130,11 @@ export function parseSmsCommand(
 
   if (keyword === 'PACKS' || keyword === 'SMALL' || keyword === 'BASKET' || keyword === 'BASKETS') {
     const smallItems = listings
-      .filter((l) => l.minOrderQty <= 3 && (l.unit === 'kg' || l.unit === 'bunch' || l.unit === 'liter'))
+      .filter(
+        (l) =>
+          l.minOrderQty <= 3 &&
+          (l.unit === 'kg' || l.unit === 'bunch' || l.unit === 'liter' || l.unit === 'piece')
+      )
       .slice(0, 5)
       .map((l) => `${l.shortcode}:${formatMoney(l.pricePerUnit, currency)}/${l.unit}`)
       .join(' ');
@@ -137,8 +142,46 @@ export function parseSmsCommand(
       intent: 'HELP',
       replyText: clampSms(
         smallItems
-          ? `Hub Small Packs: ${smallItems}. Text ORD 1 PTOM DOOR <ESTATE>.`
+          ? `Hub Small Packs: ${smallItems}. Text ORD 1 PTOM DOOR <ESTATE> or FISH for fresh catch.`
           : 'No small packs listed yet. Text HELP for farm codes.'
+      ),
+    };
+  }
+
+  if (keyword === 'FISH' || keyword === 'TILAPIA') {
+    const fishItems = listings
+      .filter((l) => l.category === 'Fish & Seafood')
+      .slice(0, 5)
+      .map((l) => `${l.shortcode}:${formatMoney(l.pricePerUnit, currency)}/${l.unit}`)
+      .join(' ');
+    return {
+      intent: 'HELP',
+      replyText: clampSms(
+        fishItems
+          ? `Fresh Fish: ${fishItems}. Text ORD 2 PFSP DOOR <ESTATE> (pieces) or ORD 1 FSH1 <TOWN> (bulk).`
+          : 'No fish lots available right now. Text HELP for active codes.'
+      ),
+    };
+  }
+
+  if (keyword === 'RIDER' || keyword === 'DELIVERY' || keyword === 'TRUCK') {
+    const kgRaw = Number((tokens[1] || '10').replace(/[^0-9.]/g, ''));
+    const kmRaw = Number((tokens[2] || '12').replace(/[^0-9.]/g, ''));
+    const kg = Number.isFinite(kgRaw) && kgRaw > 0 ? kgRaw : 10;
+    const km = Number.isFinite(kmRaw) && kmRaw > 0 ? kmRaw : 12;
+    let vehicle = 'Motorcycle';
+    let estUsd = Math.max(1.55, 1.55 + km * 0.11);
+    if (kg > 450 || km > 160) {
+      vehicle = 'Cargo Lorry';
+      estUsd = Math.max(19.38, 15.5 + km * 0.46);
+    } else if (kg > 45 || km > 40) {
+      vehicle = 'Pickup Van';
+      estUsd = Math.max(7.75, 6.2 + km * 0.27);
+    }
+    return {
+      intent: 'HELP',
+      replyText: clampSms(
+        `Rider Match (${kg}kg, ${km}km): ${vehicle} ~${formatMoney(estUsd, currency)}. Add DOOR to ORD command or pick a rider online.`
       ),
     };
   }

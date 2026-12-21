@@ -117,11 +117,11 @@
         },
         "category": {
           "type": "string",
-          "enum": ["Vegetables", "Grains", "Fruits", "Tubers", "Legumes", "Dairy & Eggs"]
+          "enum": ["Vegetables", "Grains", "Fruits", "Tubers", "Legumes", "Dairy & Eggs", "Fish & Seafood"]
         },
         "unit": {
           "type": "string",
-          "enum": ["kg", "crate", "sack", "liter", "bunch"]
+          "enum": ["kg", "crate", "sack", "liter", "bunch", "piece"]
         },
         "pricePerUnit": {
           "type": "number"
@@ -238,6 +238,35 @@
           "type": "string",
           "minLength": 2,
           "maxLength": 160
+        },
+        "deliveryVehicle": {
+          "type": "string",
+          "enum": ["motorcycle", "pickup", "lorry"]
+        },
+        "deliveryDistanceKm": {
+          "type": "number"
+        },
+        "deliveryWeightKg": {
+          "type": "number"
+        },
+        "deliveryFee": {
+          "type": "number"
+        },
+        "assignedRiderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "assignedRiderVehiclePlate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "assignedRiderPhone": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 24,
+          "pattern": "^[+0-9\\s\\-()]{7,24}$"
         },
         "paymentMethod": {
           "type": "string",

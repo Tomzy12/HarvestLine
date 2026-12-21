@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Sprout, Wheat, Apple, Package, Droplets } from 'lucide-react';
+import { Sprout, Wheat, Apple, Package, Droplets, Fish } from 'lucide-react';
 import { PRODUCE_IMAGES } from '../data/starterListings';
 import type { ProduceCategory } from '../types/marketplace';
 
@@ -26,6 +26,8 @@ function getCategoryTone(category: ProduceCategory): {
       return { bg: 'bg-[#EDF5F0]', fg: 'text-[#1B6B3A]', Icon: Apple };
     case 'Dairy & Eggs':
       return { bg: 'bg-[#EDF2F7]', fg: 'text-[#284B63]', Icon: Droplets };
+    case 'Fish & Seafood':
+      return { bg: 'bg-[#EAF3F6]', fg: 'text-[#0F5257]', Icon: Fish };
     default:
       return { bg: 'bg-[#F1F4EF]', fg: 'text-[#334E3C]', Icon: Package };
   }

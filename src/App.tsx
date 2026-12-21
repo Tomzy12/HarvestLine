@@ -57,6 +57,7 @@ import {
   isSmallPackListing,
   type CartEntry,
   type DeliveryMode,
+  type DeliveryVehicleType,
   type OrderStatus,
   type PackSizeFilter,
   type PaymentMethod,
@@ -440,6 +441,26 @@ export default function App() {
             totalAmount: Number(data.totalAmount || 0),
             deliveryMode: data.deliveryMode as DeliveryMode,
             deliveryLandmark: String(data.deliveryLandmark || ''),
+            deliveryVehicle: data.deliveryVehicle as DeliveryVehicleType | undefined,
+            deliveryDistanceKm:
+              typeof data.deliveryDistanceKm === 'number'
+                ? data.deliveryDistanceKm
+                : undefined,
+            deliveryWeightKg:
+              typeof data.deliveryWeightKg === 'number'
+                ? data.deliveryWeightKg
+                : undefined,
+            deliveryFee:
+              typeof data.deliveryFee === 'number' ? data.deliveryFee : undefined,
+            assignedRiderName: data.assignedRiderName
+              ? String(data.assignedRiderName)
+              : undefined,
+            assignedRiderVehiclePlate: data.assignedRiderVehiclePlate
+              ? String(data.assignedRiderVehiclePlate)
+              : undefined,
+            assignedRiderPhone: data.assignedRiderPhone
+              ? String(data.assignedRiderPhone)
+              : undefined,
             paymentMethod: data.paymentMethod as PaymentMethod,
             paymentStatus: data.paymentStatus as PaymentStatus | undefined,
             paymentReference: data.paymentReference ? String(data.paymentReference) : undefined,
@@ -486,6 +507,26 @@ export default function App() {
             totalAmount: Number(data.totalAmount || 0),
             deliveryMode: data.deliveryMode as DeliveryMode,
             deliveryLandmark: String(data.deliveryLandmark || ''),
+            deliveryVehicle: data.deliveryVehicle as DeliveryVehicleType | undefined,
+            deliveryDistanceKm:
+              typeof data.deliveryDistanceKm === 'number'
+                ? data.deliveryDistanceKm
+                : undefined,
+            deliveryWeightKg:
+              typeof data.deliveryWeightKg === 'number'
+                ? data.deliveryWeightKg
+                : undefined,
+            deliveryFee:
+              typeof data.deliveryFee === 'number' ? data.deliveryFee : undefined,
+            assignedRiderName: data.assignedRiderName
+              ? String(data.assignedRiderName)
+              : undefined,
+            assignedRiderVehiclePlate: data.assignedRiderVehiclePlate
+              ? String(data.assignedRiderVehiclePlate)
+              : undefined,
+            assignedRiderPhone: data.assignedRiderPhone
+              ? String(data.assignedRiderPhone)
+              : undefined,
             paymentMethod: data.paymentMethod as PaymentMethod,
             paymentStatus: data.paymentStatus as PaymentStatus | undefined,
             paymentReference: data.paymentReference ? String(data.paymentReference) : undefined,
@@ -611,7 +652,8 @@ export default function App() {
     const existingCodes = new Set(base.map((l) => l.shortcode.toUpperCase()));
     const missingHubPacks = adjustedStarter.filter(
       (item) =>
-        item.farmerId === CENTRAL_HUB_ID &&
+        (item.farmerId === CENTRAL_HUB_ID ||
+          item.farmerId === 'starter_farm_kisumu_fish') &&
         !existingCodes.has(item.shortcode.toUpperCase())
     );
     return [...base, ...missingHubPacks];
@@ -635,6 +677,13 @@ export default function App() {
       totalAmount: q.totalAmount,
       deliveryMode: q.deliveryMode,
       deliveryLandmark: q.deliveryLandmark,
+      deliveryVehicle: q.deliveryVehicle,
+      deliveryDistanceKm: q.deliveryDistanceKm,
+      deliveryWeightKg: q.deliveryWeightKg,
+      deliveryFee: q.deliveryFee,
+      assignedRiderName: q.assignedRiderName,
+      assignedRiderVehiclePlate: q.assignedRiderVehiclePlate,
+      assignedRiderPhone: q.assignedRiderPhone,
       paymentMethod: q.paymentMethod,
       paymentStatus: q.paymentStatus,
       paymentReference: q.paymentReference,
@@ -829,6 +878,13 @@ export default function App() {
     items: CartEntry[];
     deliveryMode: DeliveryMode;
     deliveryLandmark: string;
+    deliveryVehicle?: DeliveryVehicleType;
+    deliveryDistanceKm?: number;
+    deliveryWeightKg?: number;
+    deliveryFee?: number;
+    assignedRiderName?: string;
+    assignedRiderVehiclePlate?: string;
+    assignedRiderPhone?: string;
     paymentMethod: PaymentMethod;
     paymentStatus: PaymentStatus;
     paymentReference?: string;
@@ -845,9 +901,12 @@ export default function App() {
       quantity: c.quantity,
       unitPrice: c.listing.pricePerUnit,
     }));
-    const totalAmount = Number(
-      boundedItems.reduce((s, i) => s + i.quantity * i.unitPrice, 0).toFixed(2)
-    );
+    const itemsSubtotal = boundedItems.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
+    const riderFee =
+      typeof payload.deliveryFee === 'number' && payload.deliveryFee > 0
+        ? payload.deliveryFee
+        : 0;
+    const totalAmount = Number((itemsSubtotal + riderFee).toFixed(2));
     const summaryText = boundedItems
       .map((i) => `${i.quantity} ${i.unit} ${i.title}`)
       .join(', ')
@@ -872,6 +931,24 @@ export default function App() {
           0,
           BLUEPRINT_LIMITS.maxLandmarkLength
         ),
+        ...(payload.deliveryVehicle ? { deliveryVehicle: payload.deliveryVehicle } : {}),
+        ...(typeof payload.deliveryDistanceKm === 'number'
+          ? { deliveryDistanceKm: payload.deliveryDistanceKm }
+          : {}),
+        ...(typeof payload.deliveryWeightKg === 'number'
+          ? { deliveryWeightKg: payload.deliveryWeightKg }
+          : {}),
+        ...(riderFee > 0 ? { deliveryFee: Number(riderFee.toFixed(2)) } : {}),
+        ...(payload.assignedRiderName
+          ? { assignedRiderName: payload.assignedRiderName.slice(0, 80) }
+          : {}),
+        ...(payload.assignedRiderVehiclePlate
+          ? { assignedRiderVehiclePlate: payload.assignedRiderVehiclePlate.slice(0, 24) }
+          : {}),
+        ...(payload.assignedRiderPhone &&
+        BLUEPRINT_LIMITS.phonePattern.test(payload.assignedRiderPhone)
+          ? { assignedRiderPhone: payload.assignedRiderPhone.slice(0, 24) }
+          : {}),
         paymentMethod: payload.paymentMethod,
         paymentStatus: payload.paymentStatus,
         ...(payload.paymentReference
@@ -916,6 +993,13 @@ export default function App() {
     buyerName: string;
     deliveryMode: DeliveryMode;
     deliveryLandmark: string;
+    deliveryVehicle?: DeliveryVehicleType;
+    deliveryDistanceKm?: number;
+    deliveryWeightKg?: number;
+    deliveryFee?: number;
+    assignedRiderName?: string;
+    assignedRiderVehiclePlate?: string;
+    assignedRiderPhone?: string;
     paymentMethod: PaymentMethod;
     payerHint?: string;
     paymentReference?: string;
@@ -947,14 +1031,20 @@ export default function App() {
       }
     }
 
+    const groupEntries = Array.from(grouped.entries());
+    const perOrderFee =
+      typeof payload.deliveryFee === 'number' && payload.deliveryFee > 0
+        ? Number((payload.deliveryFee / groupEntries.length).toFixed(2))
+        : 0;
+
     if (!isOnline || !user) {
       const queued: QueuedOfflineOrder[] = [];
-      for (const [farmerId, entries] of grouped.entries()) {
-        const total = Number(
-          entries
-            .reduce((s, c) => s + c.quantity * c.listing.pricePerUnit, 0)
-            .toFixed(2)
+      for (const [farmerId, entries] of groupEntries) {
+        const itemsTotal = entries.reduce(
+          (s, c) => s + c.quantity * c.listing.pricePerUnit,
+          0
         );
+        const total = Number((itemsTotal + perOrderFee).toFixed(2));
         queued.push({
           localId: `offline_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           createdAtMs: Date.now(),
@@ -976,6 +1066,13 @@ export default function App() {
           totalAmount: total,
           deliveryMode: payload.deliveryMode,
           deliveryLandmark: payload.deliveryLandmark,
+          deliveryVehicle: payload.deliveryVehicle,
+          deliveryDistanceKm: payload.deliveryDistanceKm,
+          deliveryWeightKg: payload.deliveryWeightKg,
+          deliveryFee: perOrderFee > 0 ? perOrderFee : undefined,
+          assignedRiderName: payload.assignedRiderName,
+          assignedRiderVehiclePlate: payload.assignedRiderVehiclePlate,
+          assignedRiderPhone: payload.assignedRiderPhone,
           paymentMethod: payload.paymentMethod,
           paymentStatus,
           paymentReference: payload.paymentReference,
@@ -992,7 +1089,7 @@ export default function App() {
     }
 
     const codes: string[] = [];
-    for (const [farmerId, entries] of grouped.entries()) {
+    for (const [farmerId, entries] of groupEntries) {
       const code = await persistSingleOrder({
         buyerId: user.uid,
         buyerName: payload.buyerName,
@@ -1001,6 +1098,13 @@ export default function App() {
         items: entries,
         deliveryMode: payload.deliveryMode,
         deliveryLandmark: payload.deliveryLandmark,
+        deliveryVehicle: payload.deliveryVehicle,
+        deliveryDistanceKm: payload.deliveryDistanceKm,
+        deliveryWeightKg: payload.deliveryWeightKg,
+        deliveryFee: perOrderFee > 0 ? perOrderFee : undefined,
+        assignedRiderName: payload.assignedRiderName,
+        assignedRiderVehiclePlate: payload.assignedRiderVehiclePlate,
+        assignedRiderPhone: payload.assignedRiderPhone,
         paymentMethod: payload.paymentMethod,
         paymentStatus,
         paymentReference: payload.paymentReference,
@@ -1054,6 +1158,26 @@ export default function App() {
               0,
               BLUEPRINT_LIMITS.maxLandmarkLength
             ),
+            ...(item.deliveryVehicle ? { deliveryVehicle: item.deliveryVehicle } : {}),
+            ...(typeof item.deliveryDistanceKm === 'number'
+              ? { deliveryDistanceKm: item.deliveryDistanceKm }
+              : {}),
+            ...(typeof item.deliveryWeightKg === 'number'
+              ? { deliveryWeightKg: item.deliveryWeightKg }
+              : {}),
+            ...(typeof item.deliveryFee === 'number' && item.deliveryFee > 0
+              ? { deliveryFee: item.deliveryFee }
+              : {}),
+            ...(item.assignedRiderName
+              ? { assignedRiderName: item.assignedRiderName.slice(0, 80) }
+              : {}),
+            ...(item.assignedRiderVehiclePlate
+              ? { assignedRiderVehiclePlate: item.assignedRiderVehiclePlate.slice(0, 24) }
+              : {}),
+            ...(item.assignedRiderPhone &&
+            BLUEPRINT_LIMITS.phonePattern.test(item.assignedRiderPhone)
+              ? { assignedRiderPhone: item.assignedRiderPhone.slice(0, 24) }
+              : {}),
             paymentMethod: item.paymentMethod,
             paymentStatus:
               item.paymentStatus ||
@@ -1464,7 +1588,7 @@ export default function App() {
           updatedAt: serverTimestamp(),
         });
       }
-      showToast('Published 6 regional farm harvests to live database.');
+      showToast('Published regional farm harvests and fish lots to live database.');
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, 'listings');
     }
@@ -1886,7 +2010,7 @@ export default function App() {
                       type="search"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search tomatoes, maize, Central Hub, or PTOM..."
+                      placeholder="Search tomatoes, maize, tilapia, Central Hub, or PFSP..."
                       className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm bg-white border border-[#DCE3DA] rounded-xl text-[#14281D] focus:outline-none focus:ring-2 focus:ring-[#1B6B3A]"
                     />
                   </div>

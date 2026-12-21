@@ -12,6 +12,7 @@ import {
   MapPin,
   ArrowRight,
   CheckCircle2,
+  Bike,
 } from 'lucide-react';
 import {
   CENTRAL_HUB_ID,
@@ -27,6 +28,11 @@ import {
 } from '../types/marketplace';
 import { PRODUCE_IMAGES } from '../data/starterListings';
 import { useCurrency } from '../context/CurrencyContext';
+import {
+  calculateCartWeightKg,
+  estimateRouteDistanceKm,
+  recommendVehicles,
+} from '../utils/riderMatching';
 
 interface BuyProduceViewProps {
   catalog: ProduceListing[];
@@ -168,6 +174,17 @@ export const BuyProduceView: React.FC<BuyProduceViewProps> = ({
     const first = cart[0];
     const cleanLandmark = (savedLandmark || 'MARKET').split(/[,\s]+/)[0].toUpperCase();
     return `ORD ${first.quantity} ${first.listing.shortcode} ${cleanLandmark}`;
+  }, [cart, savedLandmark]);
+
+  const riderPreview = useMemo(() => {
+    if (cart.length === 0) return null;
+    const weightKg = calculateCartWeightKg(cart);
+    const origin = cart[0]?.listing.district || 'Central Consolidated Hub';
+    const dest = savedLandmark || 'Nairobi CBD / Westlands';
+    const distKm = estimateRouteDistanceKm(origin, dest);
+    const rec = recommendVehicles(weightKg, distKm);
+    const match = rec.options.find((o) => o.id === rec.recommendedType) || rec.options[0];
+    return { weightKg, distKm, match };
   }, [cart, savedLandmark]);
 
   const handleResetFilters = () => {
@@ -652,6 +669,25 @@ export const BuyProduceView: React.FC<BuyProduceViewProps> = ({
                     </li>
                   ))}
                 </ul>
+
+                {riderPreview && (
+                  <div className="rounded-xl bg-[#F8FAF7] border border-[#DCE3DA] px-3 py-2.5 flex items-center justify-between gap-2 text-[11px]">
+                    <div className="flex items-start gap-2 min-w-0">
+                      <Bike className="w-3.5 h-3.5 text-[#1B6B3A] shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[#14281D] truncate">
+                          Auto-match: {riderPreview.match.label}
+                        </p>
+                        <p className="text-[#526058] tabular-nums">
+                          {riderPreview.weightKg} kg · ~{riderPreview.distKm} km · choose rider at checkout
+                        </p>
+                      </div>
+                    </div>
+                    <span className="font-mono font-bold tabular-nums text-[#1B6B3A] shrink-0 whitespace-nowrap">
+                      ~{formatPrice(riderPreview.match.estimatedFeeUsd)}
+                    </span>
+                  </div>
+                )}
 
                 <div className="pt-3 border-t border-[#E4EAE2] flex items-baseline justify-between gap-2">
                   <span className="text-xs font-semibold text-[#35473D]">Total</span>

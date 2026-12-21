@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   Plus,
@@ -25,10 +25,19 @@ import {
   maskPhoneNumber,
   type CartEntry,
   type DeliveryMode,
+  type DeliveryVehicleType,
   type PaymentMethod,
   type ProduceListing,
+  type RiderProfile,
 } from '../types/marketplace';
 import { useCurrency } from '../context/CurrencyContext';
+import {
+  calculateCartWeightKg,
+  estimateRouteDistanceKm,
+  getMatchingRiders,
+  recommendVehicles,
+} from '../utils/riderMatching';
+import { RiderSelectorPanel } from './RiderSelectorPanel';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -48,6 +57,13 @@ interface CartDrawerProps {
     buyerName: string;
     deliveryMode: DeliveryMode;
     deliveryLandmark: string;
+    deliveryVehicle?: DeliveryVehicleType;
+    deliveryDistanceKm?: number;
+    deliveryWeightKg?: number;
+    deliveryFee?: number;
+    assignedRiderName?: string;
+    assignedRiderVehiclePlate?: string;
+    assignedRiderPhone?: string;
     paymentMethod: PaymentMethod;
     payerHint?: string;
     paymentReference?: string;
@@ -89,6 +105,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [receiptCode, setReceiptCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState('');
+  const [customDistanceKm, setCustomDistanceKm] = useState<number | null>(null);
+  const [selectedVehicle, setSelectedVehicle] = useState<DeliveryVehicleType>('motorcycle');
+  const [selectedRider, setSelectedRider] = useState<RiderProfile | null>(null);
 
   const checkoutFormRef = useRef<HTMLFormElement | null>(null);
 
@@ -109,8 +128,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     }
   }, [isOpen, focusCheckoutSignal]);
 
-  if (!isOpen) return null;
-
   const subtotal = cart.reduce(
     (sum, item) => sum + item.listing.pricePerUnit * item.quantity,
     0
@@ -121,6 +138,55 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     farmerCount === 1 && uniqueFarmerIds[0] === CENTRAL_HUB_ID;
   const isMobileMoney = paymentMethod === 'M-Pesa' || paymentMethod === 'Airtel Money';
   const isDoorstep = deliveryMode === 'Doorstep Delivery';
+  const needsRider = deliveryMode !== 'Farm Pickup';
+
+  const originDistrict = cart[0]?.listing.district || 'Central Consolidated Hub';
+  const destinationLabel = isDoorstep
+    ? urbanArea
+    : deliveryLandmark.trim() || urbanArea;
+  const totalWeightKg = useMemo(() => calculateCartWeightKg(cart), [cart]);
+  const estimatedDistanceKm = useMemo(
+    () => estimateRouteDistanceKm(originDistrict, destinationLabel),
+    [originDistrict, destinationLabel]
+  );
+  const activeDistanceKm = customDistanceKm ?? estimatedDistanceKm;
+
+  const riderRec = useMemo(
+    () => recommendVehicles(totalWeightKg, activeDistanceKm),
+    [totalWeightKg, activeDistanceKm]
+  );
+
+  // Auto-keep selectedVehicle valid & eligible when load/distance changes
+  const activeVehicleOption = useMemo(() => {
+    const manual = riderRec.options.find((o) => o.id === selectedVehicle);
+    if (manual && manual.eligible) return manual;
+    return (
+      riderRec.options.find((o) => o.id === riderRec.recommendedType) ||
+      riderRec.options[0]
+    );
+  }, [riderRec, selectedVehicle]);
+
+  const activeRiders = useMemo(
+    () => getMatchingRiders(activeVehicleOption.id, originDistrict, destinationLabel),
+    [activeVehicleOption.id, originDistrict, destinationLabel]
+  );
+
+  const activeRider =
+    activeRiders.find((r) => r.id === selectedRider?.id) || activeRiders[0] || null;
+
+  const deliveryFee = needsRider ? activeVehicleOption.estimatedFeeUsd : 0;
+  const grandTotal = Number((subtotal + deliveryFee).toFixed(2));
+
+  useEffect(() => {
+    setSelectedVehicle(riderRec.recommendedType);
+  }, [riderRec.recommendedType]);
+
+  // Reset manual distance override when buyer switches urban zone
+  useEffect(() => {
+    setCustomDistanceKm(null);
+  }, [urbanArea, originDistrict]);
+
+  if (!isOpen) return null;
 
   const firstItem = cart[0];
   const smsShortcutPreview = firstItem
@@ -174,6 +240,17 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         buyerName: cleanName,
         deliveryMode,
         deliveryLandmark: composedLandmark,
+        ...(needsRider
+          ? {
+              deliveryVehicle: activeVehicleOption.id,
+              deliveryDistanceKm: activeDistanceKm,
+              deliveryWeightKg: totalWeightKg,
+              deliveryFee,
+              assignedRiderName: activeRider?.name,
+              assignedRiderVehiclePlate: activeRider?.plate,
+              assignedRiderPhone: activeRider?.phone,
+            }
+          : {}),
         paymentMethod,
         payerHint: isMobileMoney ? maskPhoneNumber(mobileMoneyPhone.trim()) : undefined,
         paymentReference:
@@ -476,6 +553,21 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   />
                 </div>
 
+                {/* Rider & Vehicle Matching (auto-selects Motorcycle, Pickup, or Lorry by weight & distance) */}
+                {needsRider && (
+                  <RiderSelectorPanel
+                    originLabel={originDistrict}
+                    destinationLabel={destinationLabel}
+                    weightKg={totalWeightKg}
+                    distanceKm={activeDistanceKm}
+                    onDistanceChange={(nextKm) => setCustomDistanceKm(nextKm)}
+                    selectedVehicle={activeVehicleOption.id}
+                    onSelectVehicle={(v) => setSelectedVehicle(v)}
+                    selectedRider={activeRider}
+                    onSelectRider={(r) => setSelectedRider(r)}
+                  />
+                )}
+
                 {/* Payment Method Selection: M-Pesa, Airtel Money, Cash on Delivery */}
                 <div className="space-y-2.5">
                   <label className="block text-xs font-semibold text-[#35473D]">
@@ -596,6 +688,25 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
         {cart.length > 0 && (
           <div className="border-t border-[#E4EAE2] bg-[#F8FAF7] px-5 py-4 space-y-3">
+            {needsRider && (
+              <div className="space-y-1 text-xs text-[#4B5B51] border-b border-[#E4EAE2] pb-2.5">
+                <div className="flex items-center justify-between">
+                  <span>Produce Subtotal</span>
+                  <span className="font-mono tabular-nums text-[#14281D]">
+                    {formatPrice(subtotal)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate">
+                    Rider ({activeVehicleOption.shortLabel} · {activeDistanceKm} km)
+                    {activeRider ? ` · ${activeRider.name.split(' ')[0]}` : ''}
+                  </span>
+                  <span className="font-mono tabular-nums text-[#14281D] shrink-0">
+                    {formatPrice(deliveryFee)}
+                  </span>
+                </div>
+              </div>
+            )}
             <div className="flex items-center justify-between gap-3 text-sm">
               <div>
                 <span className="text-[#4B5B51] block">
@@ -606,11 +717,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   onClick={() => setCurrency(currency === 'KES' ? 'USD' : 'KES')}
                   className="text-[11px] font-mono text-[#1B6B3A] hover:underline"
                 >
-                  ≈ {formatAltPrice(subtotal)} · Switch to {currency === 'KES' ? 'USD' : 'KES'}
+                  ≈ {formatAltPrice(grandTotal)} · Switch to {currency === 'KES' ? 'USD' : 'KES'}
                 </button>
               </div>
               <span className="text-lg font-bold font-mono tabular-nums text-[#14281D]">
-                {formatPrice(subtotal)}
+                {formatPrice(grandTotal)}
               </span>
             </div>
 

@@ -23,11 +23,13 @@ import {
   Search,
   ShieldCheck,
   AlertTriangle,
+  Bike,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { DeliveryReceiptModal } from './DeliveryReceiptModal';
 import { OrderTrackingTimeline } from './OrderTrackingTimeline';
 import { getLocalHandoverPin } from '../utils/handoverCrypto';
+import { VEHICLE_LABEL_MAP } from '../utils/riderMatching';
 import { useCurrency } from '../context/CurrencyContext';
 import {
   BLUEPRINT_LIMITS,
@@ -502,6 +504,55 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
 
                 {/* Live 5-Stage Order & Delivery Milestone Tracker */}
                 <OrderTrackingTimeline order={activeOrder} />
+
+                {/* Linked Rider & Vehicle Card */}
+                {(activeOrder.deliveryVehicle || activeOrder.assignedRiderName) && (
+                  <div className="bg-[#F8FAF7] border border-[#DCE3DA] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-lg bg-[#EDF5F0] border border-[#C7DEC9] flex items-center justify-center shrink-0">
+                        {activeOrder.deliveryVehicle === 'motorcycle' ? (
+                          <Bike className="w-4 h-4 text-[#1B6B3A]" />
+                        ) : (
+                          <Truck className="w-4 h-4 text-[#1B6B3A]" />
+                        )}
+                      </div>
+                      <div className="min-w-0 text-xs space-y-0.5">
+                        <p className="font-semibold text-[#14281D]">
+                          {activeOrder.assignedRiderName || 'Assigned Courier'}{' '}
+                          {activeOrder.assignedRiderVehiclePlate && (
+                            <span className="font-mono font-normal text-[#526058]">
+                              · {activeOrder.assignedRiderVehiclePlate}
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-[#4B5B51]">
+                          {activeOrder.deliveryVehicle
+                            ? VEHICLE_LABEL_MAP[activeOrder.deliveryVehicle]
+                            : 'Delivery Vehicle'}
+                          {typeof activeOrder.deliveryWeightKg === 'number' &&
+                            ` · Est. ${activeOrder.deliveryWeightKg} kg`}
+                          {typeof activeOrder.deliveryDistanceKm === 'number' &&
+                            ` · ${activeOrder.deliveryDistanceKm} km`}
+                        </p>
+                        {typeof activeOrder.deliveryFee === 'number' && activeOrder.deliveryFee > 0 && (
+                          <p className="text-[#526058] font-mono tabular-nums">
+                            Rider Fee: {formatPrice(activeOrder.deliveryFee)} (included in total)
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {activeOrder.assignedRiderPhone && (
+                      <a
+                        href={`tel:${activeOrder.assignedRiderPhone.replace(/\s+/g, '')}`}
+                        className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#14281D] text-white text-xs font-semibold hover:bg-[#1B6B3A] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                      >
+                        <PhoneCall className="w-3.5 h-3.5" />
+                        <span>Call Rider</span>
+                      </a>
+                    )}
+                  </div>
+                )}
 
                 {/* Buyer-Only 4-Digit Handover PIN Card */}
                 {isBuyer && !isTerminal && buyerHandoverPin && (

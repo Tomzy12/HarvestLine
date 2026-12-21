@@ -6,9 +6,10 @@ export type ProduceCategory =
   | 'Fruits'
   | 'Tubers'
   | 'Legumes'
-  | 'Dairy & Eggs';
+  | 'Dairy & Eggs'
+  | 'Fish & Seafood';
 
-export type ProduceUnit = 'kg' | 'crate' | 'sack' | 'liter' | 'bunch';
+export type ProduceUnit = 'kg' | 'crate' | 'sack' | 'liter' | 'bunch' | 'piece';
 
 export type DeliveryMode =
   | 'Doorstep Delivery'
@@ -94,6 +95,7 @@ export const PRODUCE_CATEGORIES: ProduceCategory[] = [
   'Tubers',
   'Legumes',
   'Dairy & Eggs',
+  'Fish & Seafood',
 ];
 
 export const PRODUCE_UNITS: ProduceUnit[] = [
@@ -102,6 +104,7 @@ export const PRODUCE_UNITS: ProduceUnit[] = [
   'sack',
   'liter',
   'bunch',
+  'piece',
 ];
 
 export const DELIVERY_MODES: DeliveryMode[] = [
@@ -168,7 +171,10 @@ export type PackSizeFilter = 'all' | 'small_pack' | 'bulk';
 export function isSmallPackListing(listing: ProduceListing): boolean {
   if (listing.farmerId === CENTRAL_HUB_ID) return true;
   if (
-    (listing.unit === 'kg' || listing.unit === 'bunch' || listing.unit === 'liter') &&
+    (listing.unit === 'kg' ||
+      listing.unit === 'bunch' ||
+      listing.unit === 'liter' ||
+      listing.unit === 'piece') &&
     listing.minOrderQty <= 3
   ) {
     return true;
@@ -234,6 +240,21 @@ export interface OrderItem {
   unitPrice: number;
 }
 
+export type DeliveryVehicleType = 'motorcycle' | 'pickup' | 'lorry';
+
+export interface RiderProfile {
+  id: string;
+  name: string;
+  vehicleType: DeliveryVehicleType;
+  vehicleLabel: string;
+  plate: string;
+  phone: string;
+  hubZone: string;
+  maxWeightKg: number;
+  completedTrips: number;
+  etaNote: string;
+}
+
 export interface ProduceOrder {
   id: string;
   orderCode: string;
@@ -246,6 +267,13 @@ export interface ProduceOrder {
   totalAmount: number;
   deliveryMode: DeliveryMode;
   deliveryLandmark: string;
+  deliveryVehicle?: DeliveryVehicleType;
+  deliveryDistanceKm?: number;
+  deliveryWeightKg?: number;
+  deliveryFee?: number;
+  assignedRiderName?: string;
+  assignedRiderVehiclePlate?: string;
+  assignedRiderPhone?: string;
   paymentMethod: PaymentMethod;
   paymentStatus?: PaymentStatus;
   paymentReference?: string;
@@ -298,6 +326,13 @@ export interface QueuedOfflineOrder {
   totalAmount: number;
   deliveryMode: DeliveryMode;
   deliveryLandmark: string;
+  deliveryVehicle?: DeliveryVehicleType;
+  deliveryDistanceKm?: number;
+  deliveryWeightKg?: number;
+  deliveryFee?: number;
+  assignedRiderName?: string;
+  assignedRiderVehiclePlate?: string;
+  assignedRiderPhone?: string;
   paymentMethod: PaymentMethod;
   paymentStatus?: PaymentStatus;
   paymentReference?: string;

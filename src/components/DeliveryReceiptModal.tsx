@@ -12,6 +12,7 @@ import {
 import type { ProduceOrder } from '../types/marketplace';
 import { BrandLogo } from './BrandLogo';
 import { useCurrency } from '../context/CurrencyContext';
+import { VEHICLE_LABEL_MAP } from '../utils/riderMatching';
 
 interface DeliveryReceiptModalProps {
   order: ProduceOrder | null;
@@ -76,12 +77,26 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
     `Order Code: ${order.orderCode} | Date: ${formattedDate}`,
     `Farm: ${order.farmName} -> Buyer: ${order.buyerName}`,
     `Delivery: ${order.deliveryMode} (${order.deliveryLandmark})`,
+    ...(order.deliveryVehicle || order.assignedRiderName
+      ? [
+          `Rider & Vehicle: ${order.assignedRiderName || 'Assigned'}${
+            order.assignedRiderVehiclePlate ? ` (${order.assignedRiderVehiclePlate})` : ''
+          } | ${
+            order.deliveryVehicle ? VEHICLE_LABEL_MAP[order.deliveryVehicle] : 'Courier'
+          }${
+            typeof order.deliveryDistanceKm === 'number' ? ` · ${order.deliveryDistanceKm} km` : ''
+          }${typeof order.deliveryFee === 'number' && order.deliveryFee > 0 ? ` | Fee: ${formatPrice(order.deliveryFee)}` : ''}`,
+        ]
+      : []),
     ...order.items.map(
       (item) =>
         `- ${item.quantity} ${item.unit} ${item.title} @ ${formatPrice(item.unitPrice)} = ${formatPrice(
           item.quantity * item.unitPrice
         )}`
     ),
+    ...(typeof order.deliveryFee === 'number' && order.deliveryFee > 0
+      ? [`- Rider Delivery Fee = ${formatPrice(order.deliveryFee)}`]
+      : []),
     `TOTAL: ${formatPrice(order.totalAmount)} (≈ ${formatAltPrice(order.totalAmount)} | 1 USD = ${rate} KES)`,
     `Payment: ${order.paymentMethod} (${paymentStatusLabel})${
       order.paymentReference ? ` | Ref: ${order.paymentReference}` : ''
@@ -146,10 +161,22 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
         `${order.deliveryMode} - ${order.deliveryLandmark}`,
         contentWidth / 2 - 20
       ) as string[];
+      const riderLineText =
+        order.deliveryVehicle || order.assignedRiderName
+          ? `Rider: ${order.assignedRiderName || 'Assigned'}${
+              order.assignedRiderVehiclePlate ? ` (${order.assignedRiderVehiclePlate})` : ''
+            } - ${order.deliveryVehicle ? VEHICLE_LABEL_MAP[order.deliveryVehicle] : 'Courier'}`
+          : '';
+      const riderLines = riderLineText
+        ? (doc.splitTextToSize(riderLineText, contentWidth / 2 - 20) as string[])
+        : [];
       const noteLines = order.deliveryNote
         ? (doc.splitTextToSize(`Note: ${order.deliveryNote}`, contentWidth / 2 - 20) as string[])
         : [];
-      const metaHeight = Math.max(78, 54 + deliveryLines.length * 12 + noteLines.length * 12);
+      const metaHeight = Math.max(
+        78,
+        54 + deliveryLines.length * 12 + riderLines.length * 12 + noteLines.length * 12
+      );
       doc.roundedRect(margin, y, contentWidth, metaHeight, 6, 6, 'FD');
 
       doc.setTextColor(82, 96, 88);
@@ -175,6 +202,10 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
 
       let rightY = y + 50;
       deliveryLines.forEach((line) => {
+        doc.text(line, margin + contentWidth / 2 + 8, rightY);
+        rightY += 12;
+      });
+      riderLines.forEach((line) => {
         doc.text(line, margin + contentWidth / 2 + 8, rightY);
         rightY += 12;
       });
@@ -224,6 +255,27 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
         doc.line(margin, y - 6, pageWidth - margin, y - 6);
         y += 6;
       });
+
+      if (typeof order.deliveryFee === 'number' && order.deliveryFee > 0) {
+        doc.setTextColor(20, 40, 29);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(10);
+        doc.text(
+          `Rider Delivery Fee (${order.deliveryVehicle ? VEHICLE_LABEL_MAP[order.deliveryVehicle] : 'Courier'})`,
+          margin,
+          y
+        );
+        doc.setFont('courier', 'normal');
+        doc.text(
+          typeof order.deliveryDistanceKm === 'number' ? `${order.deliveryDistanceKm} km` : '-',
+          margin + 275,
+          y
+        );
+        doc.text(formatPrice(order.deliveryFee), margin + 390, y, { align: 'right' });
+        doc.setFont('courier', 'bold');
+        doc.text(formatPrice(order.deliveryFee), pageWidth - margin, y, { align: 'right' });
+        y += 18;
+      }
 
       y += 10;
       doc.setDrawColor(220, 227, 218);
@@ -365,6 +417,15 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
         <div style="font-weight:600;margin-top:2px;">${escapeHtml(order.buyerName)}</div>
         <div style="color:#4B5B51;margin-top:2px;">${escapeHtml(order.deliveryMode)} — ${escapeHtml(order.deliveryLandmark)}</div>
         ${
+          order.deliveryVehicle || order.assignedRiderName
+            ? `<div style="color:#4B5B51;margin-top:4px;">Rider: ${escapeHtml(
+                order.assignedRiderName || 'Assigned'
+              )}${order.assignedRiderVehiclePlate ? ` (${escapeHtml(order.assignedRiderVehiclePlate)})` : ''} · ${escapeHtml(
+                order.deliveryVehicle ? VEHICLE_LABEL_MAP[order.deliveryVehicle] : 'Courier'
+              )}</div>`
+            : ''
+        }
+        ${
           order.deliveryNote
             ? `<div style="color:#4B5B51;margin-top:4px;">Note: ${escapeHtml(order.deliveryNote)}</div>`
             : ''
@@ -380,7 +441,23 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
           <th style="padding:8px;text-align:right;">Subtotal</th>
         </tr>
       </thead>
-      <tbody>${itemRows}</tbody>
+      <tbody>
+        ${itemRows}
+        ${
+          typeof order.deliveryFee === 'number' && order.deliveryFee > 0
+            ? `<tr>
+                <td style="padding:10px 8px;border-bottom:1px solid #E4EAE2;">Rider Delivery Fee (${escapeHtml(
+                  order.deliveryVehicle ? VEHICLE_LABEL_MAP[order.deliveryVehicle] : 'Courier'
+                )})</td>
+                <td style="padding:10px 8px;border-bottom:1px solid #E4EAE2;font-family:monospace;">${
+                  typeof order.deliveryDistanceKm === 'number' ? `${order.deliveryDistanceKm} km` : '—'
+                }</td>
+                <td style="padding:10px 8px;border-bottom:1px solid #E4EAE2;text-align:right;font-family:monospace;">${escapeHtml(formatPrice(order.deliveryFee))}</td>
+                <td style="padding:10px 8px;border-bottom:1px solid #E4EAE2;text-align:right;font-family:monospace;font-weight:600;">${escapeHtml(formatPrice(order.deliveryFee))}</td>
+              </tr>`
+            : ''
+        }
+      </tbody>
     </table>
     <div style="display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding-top:14px;border-top:1px solid #DCE3DA;">
       <div style="font-size:13px;">
@@ -496,6 +573,13 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
               <p className="text-[#4B5B51]">
                 {order.deliveryMode} — {order.deliveryLandmark}
               </p>
+              {(order.deliveryVehicle || order.assignedRiderName) && (
+                <p className="text-[#4B5B51]">
+                  Rider: <span className="font-semibold text-[#14281D]">{order.assignedRiderName || 'Assigned'}</span>
+                  {order.assignedRiderVehiclePlate ? ` (${order.assignedRiderVehiclePlate})` : ''} ·{' '}
+                  {order.deliveryVehicle ? VEHICLE_LABEL_MAP[order.deliveryVehicle] : 'Courier'}
+                </p>
+              )}
               {order.deliveryNote && (
                 <p className="text-[#4B5B51]">Rider / Dispatch Note: {order.deliveryNote}</p>
               )}
@@ -529,6 +613,22 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
                     </td>
                   </tr>
                 ))}
+                {typeof order.deliveryFee === 'number' && order.deliveryFee > 0 && (
+                  <tr>
+                    <td className="py-2.5 pr-3 font-medium text-[#14281D]">
+                      Rider Delivery Fee ({order.deliveryVehicle ? VEHICLE_LABEL_MAP[order.deliveryVehicle] : 'Courier'})
+                    </td>
+                    <td className="py-2.5 px-3 font-mono tabular-nums text-[#35473D]">
+                      {typeof order.deliveryDistanceKm === 'number' ? `${order.deliveryDistanceKm} km` : '—'}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#35473D]">
+                      {formatPrice(order.deliveryFee)}
+                    </td>
+                    <td className="py-2.5 pl-3 text-right font-mono font-semibold tabular-nums text-[#14281D]">
+                      {formatPrice(order.deliveryFee)}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

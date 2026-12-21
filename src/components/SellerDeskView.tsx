@@ -69,6 +69,8 @@ const IMAGE_OPTIONS = [
   { key: 'maize', label: 'Maize / Grains Photo' },
   { key: 'avocados', label: 'Avocados / Fruits Photo' },
   { key: 'tubers', label: 'Onions & Tubers Photo' },
+  { key: 'fresh_tilapia', label: 'Fresh Tilapia / Fish Photo' },
+  { key: 'bulk_fish_crate', label: 'Bulk Fish Crate / Wholesale Photo' },
   { key: 'legumes', label: 'Lightweight Botanical Card (0 KB)' },
 ];
 
@@ -245,14 +247,14 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
           >
             <Sprout className="w-4 h-4" />
             <span>
-              {seeding ? 'Publishing...' : 'Publish 6 Sample Harvests to Live DB'}
+              {seeding ? 'Publishing...' : 'Publish Sample Harvests & Fish Lots'}
             </span>
           </button>
         )}
       </div>
 
       <div className="bg-[#EDF5F0] border border-[#C7DEC9] rounded-xl px-4 py-3 text-xs text-[#14532D] leading-relaxed">
-        <strong>Tip for reaching urban households:</strong> You can list smaller retail units (set unit to <span className="font-mono">kg</span>, <span className="font-mono">bunch</span>, or <span className="font-mono">liter</span> with Minimum Order <span className="font-mono">1</span>) so shoppers automatically see them under the <strong>Small Packs</strong> filter alongside bulk crates and sacks.
+        <strong>Tip for reaching urban households:</strong> You can list smaller retail units (set unit to <span className="font-mono">kg</span>, <span className="font-mono">piece</span>, <span className="font-mono">bunch</span>, or <span className="font-mono">liter</span> with Minimum Order <span className="font-mono">1</span>) so shoppers automatically see them under the <strong>Small Packs</strong> filter alongside bulk crates, fish boxes, and sacks.
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">

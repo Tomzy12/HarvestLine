@@ -73,8 +73,8 @@ service cloud.firestore {
         && data.shortcode.matches('^[A-Z0-9]{3,10}$')
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 80
         && (!('description' in data) || (data.description is string && data.description.size() <= 400))
-        && data.category in ['Vegetables', 'Grains', 'Fruits', 'Tubers', 'Legumes', 'Dairy & Eggs']
-        && data.unit in ['kg', 'crate', 'sack', 'liter', 'bunch']
+        && data.category in ['Vegetables', 'Grains', 'Fruits', 'Tubers', 'Legumes', 'Dairy & Eggs', 'Fish & Seafood']
+        && data.unit in ['kg', 'crate', 'sack', 'liter', 'bunch', 'piece']
         && data.pricePerUnit is number && data.pricePerUnit > 0 && data.pricePerUnit <= 10000000
         && data.availableQty is number && data.availableQty >= 0 && data.availableQty <= 1000000
         && data.minOrderQty is number && data.minOrderQty >= 1 && data.minOrderQty <= 10000
@@ -93,7 +93,7 @@ service cloud.firestore {
         && item.keys().hasOnly(['listingId', 'title', 'unit', 'quantity', 'unitPrice'])
         && isValidId(item.listingId)
         && item.title is string && item.title.size() >= 2 && item.title.size() <= 80
-        && item.unit in ['kg', 'crate', 'sack', 'liter', 'bunch']
+        && item.unit in ['kg', 'crate', 'sack', 'liter', 'bunch', 'piece']
         && item.quantity is number && item.quantity >= 1 && item.quantity <= 100000
         && item.unitPrice is number && item.unitPrice > 0 && item.unitPrice <= 10000000;
     }
@@ -108,7 +108,10 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'orderCode', 'buyerId', 'buyerName', 'farmerId', 'farmName',
           'items', 'summaryText', 'totalAmount', 'deliveryMode',
-          'deliveryLandmark', 'paymentMethod', 'paymentStatus',
+          'deliveryLandmark', 'deliveryVehicle', 'deliveryDistanceKm',
+          'deliveryWeightKg', 'deliveryFee', 'assignedRiderName',
+          'assignedRiderVehiclePlate', 'assignedRiderPhone',
+          'paymentMethod', 'paymentStatus',
           'paymentReference', 'payerHint', 'channel', 'status',
           'deliveryNote', 'handoverPinHash', 'handoverPinSubmitted',
           'createdAt', 'updatedAt'
@@ -125,6 +128,13 @@ service cloud.firestore {
         && data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 100000000
         && data.deliveryMode in ['Doorstep Delivery', 'Farm Pickup', 'Regional Courier', 'Market Hub Drop-off']
         && data.deliveryLandmark is string && data.deliveryLandmark.size() >= 2 && data.deliveryLandmark.size() <= 160
+        && (!('deliveryVehicle' in data) || data.deliveryVehicle in ['motorcycle', 'pickup', 'lorry'])
+        && (!('deliveryDistanceKm' in data) || (data.deliveryDistanceKm is number && data.deliveryDistanceKm >= 0 && data.deliveryDistanceKm <= 5000))
+        && (!('deliveryWeightKg' in data) || (data.deliveryWeightKg is number && data.deliveryWeightKg >= 0 && data.deliveryWeightKg <= 100000))
+        && (!('deliveryFee' in data) || (data.deliveryFee is number && data.deliveryFee >= 0 && data.deliveryFee <= 1000000))
+        && (!('assignedRiderName' in data) || (data.assignedRiderName is string && data.assignedRiderName.size() >= 1 && data.assignedRiderName.size() <= 80))
+        && (!('assignedRiderVehiclePlate' in data) || (data.assignedRiderVehiclePlate is string && data.assignedRiderVehiclePlate.size() >= 1 && data.assignedRiderVehiclePlate.size() <= 24))
+        && (!('assignedRiderPhone' in data) || (data.assignedRiderPhone is string && data.assignedRiderPhone.size() >= 7 && data.assignedRiderPhone.size() <= 24 && data.assignedRiderPhone.matches('^[+0-9\\s\\-()]{7,24}$')))
         && data.paymentMethod in ['M-Pesa', 'Airtel Money', 'Cash on Delivery', 'Mobile Money']
         && (!('paymentStatus' in data) || data.paymentStatus in ['awaiting_payment', 'receipt_submitted', 'paid', 'cod_due'])
         && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 64))
@@ -286,7 +296,9 @@ service cloud.firestore {
             && incoming().status in ['confirmed', 'packed', 'in_transit', 'delivered', 'disputed']
             && (incoming().status != 'delivered' || isFarmerHandoverPinValid(incoming(), existing()))
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'status', 'deliveryNote', 'paymentStatus', 'handoverPinSubmitted', 'updatedAt'
+              'status', 'deliveryNote', 'paymentStatus', 'handoverPinSubmitted',
+              'assignedRiderName', 'assignedRiderVehiclePlate', 'assignedRiderPhone',
+              'updatedAt'
             ])
           ) || (
             existing().buyerId == request.auth.uid
