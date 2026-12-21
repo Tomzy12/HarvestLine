@@ -9,8 +9,10 @@ import {
   CheckCircle2,
   AlertTriangle,
   XCircle,
+  Warehouse,
 } from 'lucide-react';
 import { getStockState, type ProduceListing } from '../types/marketplace';
+import { findHubById } from '../data/aggregationHubs';
 import { ProduceVisual } from './ProduceVisual';
 import { useCurrency } from '../context/CurrencyContext';
 
@@ -144,6 +146,28 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   <Truck className="w-4 h-4 text-[#1B6B3A] shrink-0 mt-0.5" />
                   <span>{listing.deliveryModes}</span>
                 </div>
+                {(listing.aggregationHubName || listing.pickupPointNote) && (() => {
+                  const hub = findHubById(listing.aggregationHubId);
+                  return (
+                    <div className="flex items-start gap-2.5 rounded-xl bg-[#EDF5F0] border border-[#C7DEC9] px-3 py-2.5 text-xs text-[#14532D]">
+                      <Warehouse className="w-4 h-4 text-[#1B6B3A] shrink-0 mt-0.5" />
+                      <div className="space-y-0.5 min-w-0">
+                        <p className="font-semibold">
+                          Consolidated Pickup Hub: {listing.aggregationHubName || hub?.name || 'Regional Depot'}
+                          {hub ? ` (${hub.dockCode})` : ''}
+                        </p>
+                        {listing.pickupPointNote && (
+                          <p className="text-[#35473D]">{listing.pickupPointNote}</p>
+                        )}
+                        {hub && (
+                          <p className="text-[11px] text-[#35473D]">
+                            {hub.facilities.join(' · ')} · {hub.operatingHours}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
                 <p className="text-xs text-[#526058] tabular-nums">
                   Minimum order: {listing.minOrderQty} {listing.unit} · Doorstep &amp; Hub delivery · M-Pesa, Airtel Money &amp; COD
                 </p>

@@ -66,6 +66,9 @@ export const BLUEPRINT_LIMITS = {
   maxClaimDescriptionLength: 400,
   maxClaimEvidenceLength: 180,
   maxSellerResponseLength: 320,
+  maxHubIdLength: 64,
+  maxHubNameLength: 100,
+  maxPickupPointNoteLength: 120,
 } as const;
 
 export const SUPPORT_TOPICS = [
@@ -229,6 +232,9 @@ export interface ProduceListing {
   minOrderQty: number;
   harvestLabel: string;
   deliveryModes: string;
+  aggregationHubId?: string;
+  aggregationHubName?: string;
+  pickupPointNote?: string;
   imageKey: string;
   status: 'active' | 'paused';
   isStarterFallback?: boolean;
@@ -309,6 +315,9 @@ export interface ProduceOrder {
   totalAmount: number;
   deliveryMode: DeliveryMode;
   deliveryLandmark: string;
+  aggregationHubId?: string;
+  aggregationHubName?: string;
+  pickupPointNote?: string;
   deliveryVehicle?: DeliveryVehicleType;
   deliveryDistanceKm?: number;
   deliveryWeightKg?: number;
@@ -372,6 +381,9 @@ export interface QueuedOfflineOrder {
   totalAmount: number;
   deliveryMode: DeliveryMode;
   deliveryLandmark: string;
+  aggregationHubId?: string;
+  aggregationHubName?: string;
+  pickupPointNote?: string;
   deliveryVehicle?: DeliveryVehicleType;
   deliveryDistanceKm?: number;
   deliveryWeightKg?: number;

@@ -157,6 +157,22 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "aggregationHubId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "aggregationHubName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "pickupPointNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -238,6 +254,22 @@
           "type": "string",
           "minLength": 2,
           "maxLength": 160
+        },
+        "aggregationHubId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "aggregationHubName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "pickupPointNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
         },
         "deliveryVehicle": {
           "type": "string",

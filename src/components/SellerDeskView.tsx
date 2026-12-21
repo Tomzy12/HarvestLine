@@ -9,6 +9,7 @@ import {
   AlertTriangle,
   XCircle,
   Pencil,
+  Warehouse,
 } from 'lucide-react';
 import {
   BLUEPRINT_LIMITS,
@@ -21,6 +22,13 @@ import {
 } from '../types/marketplace';
 import { useCurrency } from '../context/CurrencyContext';
 import { convertCurrencyToUsd, formatMoney } from '../utils/currency';
+import {
+  findHubById,
+  formatHubOptionLabel,
+  getRecommendedHubs,
+} from '../data/aggregationHubs';
+import { LocationPointInput } from './LocationRoutePicker';
+import type { LocationPoint } from '../utils/mapsQuota';
 
 interface SellerDeskViewProps {
   currentUserId: string | null;
@@ -28,6 +36,9 @@ interface SellerDeskViewProps {
   myListings: ProduceListing[];
   hasLiveListingsInDb: boolean;
   isOnline: boolean;
+  quotaExceeded?: boolean;
+  userLocation?: LocationPoint | null;
+  onUserLocationChange?: (point: LocationPoint) => void;
   savedPhone: string;
   savedLandmark: string;
   smsOptIn: boolean;
@@ -46,6 +57,9 @@ interface SellerDeskViewProps {
     minOrderQty: number;
     harvestLabel: string;
     deliveryModes: string;
+    aggregationHubId?: string;
+    aggregationHubName?: string;
+    pickupPointNote?: string;
     imageKey: string;
   }) => Promise<void>;
   onUpdateListingDetails: (
@@ -80,6 +94,9 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
   myListings,
   hasLiveListingsInDb,
   isOnline,
+  quotaExceeded = false,
+  userLocation = null,
+  onUserLocationChange,
   savedPhone,
   savedLandmark,
   smsOptIn,
@@ -98,14 +115,25 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
   const [availableQty, setAvailableQty] = useState('120');
   const [minOrderQty, setMinOrderQty] = useState('5');
   const [farmName, setFarmName] = useState('');
-  const [district, setDistrict] = useState('');
+  const [districtPoint, setDistrictPoint] = useState<LocationPoint>(() =>
+    userLocation?.label ? userLocation : { label: '', source: 'manual' }
+  );
+  const district = districtPoint.label;
   const [harvestLabel, setHarvestLabel] = useState('Harvested Today');
   const [deliveryModes, setDeliveryModes] = useState('Doorstep Delivery, Market Hub Drop-off, Farm Pickup');
+  const [selectedHubId, setSelectedHubId] = useState('');
+  const [pickupPointNote, setPickupPointNote] = useState('');
   const [shortcode, setShortcode] = useState('');
   const [imageKey, setImageKey] = useState('tomatoes');
   const [submitting, setSubmitting] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [formMsg, setFormMsg] = useState('');
+
+  const rankedHubs = getRecommendedHubs(
+    district ? [district] : userLocation?.label ? [userLocation.label] : [],
+    [category]
+  );
+  const activeHub = findHubById(selectedHubId);
 
   // Inline listing editor state
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -174,11 +202,28 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
         minOrderQty: Math.max(1, Math.round(minQty || 1)),
         harvestLabel: harvestLabel.trim().slice(0, BLUEPRINT_LIMITS.maxHarvestLabelLength) || 'Fresh Harvest',
         deliveryModes: deliveryModes.trim().slice(0, BLUEPRINT_LIMITS.maxDeliveryModesLength) || 'Farm Pickup',
+        ...(activeHub
+          ? {
+              aggregationHubId: activeHub.id,
+              aggregationHubName: activeHub.name.slice(
+                0,
+                BLUEPRINT_LIMITS.maxHubNameLength
+              ),
+            }
+          : {}),
+        ...(pickupPointNote.trim()
+          ? {
+              pickupPointNote: pickupPointNote
+                .trim()
+                .slice(0, BLUEPRINT_LIMITS.maxPickupPointNoteLength),
+            }
+          : {}),
         imageKey,
       });
       setTitle('');
       setDescription('');
       setShortcode('');
+      setPickupPointNote('');
       setFormMsg('Harvest published to live marketplace with stock tracking and SMS shortcode.');
     } catch (err) {
       setFormMsg(err instanceof Error ? err.message : 'Unable to publish harvest.');
@@ -391,17 +436,21 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#35473D] mb-1">
-                District / Rural Zone
-              </label>
-              <input
-                type="text"
-                required
-                value={district}
-                onChange={(e) => setDistrict(e.target.value)}
-                maxLength={BLUEPRINT_LIMITS.maxDistrictLength}
-                placeholder="e.g., Rongai West"
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-[#F8FAF7] border border-[#DCE3DA] rounded-xl text-[#14281D]"
+              <LocationPointInput
+                id="seller-district-input"
+                label="Selling Town / Market (GPS or Search Any Kenya Town)"
+                placeholder="e.g., Makuyu Market, Keumbu Market, Keroka"
+                value={districtPoint}
+                onChange={(next) => {
+                  setDistrictPoint(next);
+                  if (next.source === 'gps' || next.source === 'places') {
+                    onUserLocationChange?.(next);
+                  }
+                }}
+                isOnline={isOnline}
+                quotaExceeded={quotaExceeded}
+                showGpsButton
+                dotColor="green"
               />
             </div>
 
@@ -474,6 +523,69 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
                 className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-[#F8FAF7] border border-[#DCE3DA] rounded-xl text-[#14281D]"
               />
             </div>
+
+            <div className="sm:col-span-2 bg-[#F8FAF7] border border-[#DCE3DA] rounded-xl p-3.5 space-y-3">
+              <div className="flex items-start gap-2">
+                <Warehouse className="w-4 h-4 text-[#1B6B3A] shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-xs font-semibold text-[#14281D]">
+                    Consolidated Bulk Aggregation Hub (Optional)
+                  </p>
+                  <p className="text-[11px] text-[#526058]">
+                    Drop bulk lots at a shared depot so buyers &amp; lorries pick up multiple farms in one stop.
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#35473D] mb-1">
+                    Aggregation Hub / Depot
+                  </label>
+                  <select
+                    value={selectedHubId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSelectedHubId(nextId);
+                      const chosen = findHubById(nextId);
+                      if (chosen && !pickupPointNote.trim()) {
+                        setPickupPointNote(
+                          `${chosen.addressHint} (${chosen.operatingHours})`.slice(
+                            0,
+                            BLUEPRINT_LIMITS.maxPickupPointNoteLength
+                          )
+                        );
+                      }
+                    }}
+                    className="w-full min-h-[42px] px-3 py-1.5 text-xs bg-white border border-[#DCE3DA] rounded-lg text-[#14281D]"
+                  >
+                    <option value="">Direct Farm-Gate Pickup (No Hub)</option>
+                    {rankedHubs.map((hub) => (
+                      <option key={hub.id} value={hub.id}>
+                        {formatHubOptionLabel(hub)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#35473D] mb-1">
+                    Specific Pickup Bay / Gate Note
+                  </label>
+                  <input
+                    type="text"
+                    value={pickupPointNote}
+                    onChange={(e) => setPickupPointNote(e.target.value)}
+                    maxLength={BLUEPRINT_LIMITS.maxPickupPointNoteLength}
+                    placeholder="e.g., Gate B Weighbridge, Shed 2"
+                    className="w-full min-h-[42px] px-3 py-1.5 text-xs bg-white border border-[#DCE3DA] rounded-lg text-[#14281D]"
+                  />
+                </div>
+              </div>
+              {activeHub && (
+                <p className="text-[11px] text-[#35473D]">
+                  Facilities: <strong>{activeHub.facilities.join(' · ')}</strong> · Hours: {activeHub.operatingHours}
+                </p>
+              )}
+            </div>
           </div>
 
           {formMsg && (
@@ -544,6 +656,15 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
                       {item.description && !isEditing && (
                         <p className="text-xs text-[#4B5B51] line-clamp-2">
                           {item.description}
+                        </p>
+                      )}
+                      {item.aggregationHubName && !isEditing && (
+                        <p className="text-[11px] text-[#14532D] inline-flex items-center gap-1">
+                          <Warehouse className="w-3 h-3 shrink-0" />
+                          <span>
+                            {item.aggregationHubName}
+                            {item.pickupPointNote ? ` · ${item.pickupPointNote}` : ''}
+                          </span>
                         </p>
                       )}
 

@@ -15,6 +15,7 @@ import {
   PackageCheck,
   ArrowLeft,
   FileCheck2,
+  Warehouse,
 } from 'lucide-react';
 import {
   BLUEPRINT_LIMITS,
@@ -44,7 +45,17 @@ import {
   getAgreementTierForCart,
   getInspectionWindowForItems,
 } from '../utils/tradeAgreement';
+import {
+  findHubById,
+  formatHubOptionLabel,
+  getRecommendedHubs,
+} from '../data/aggregationHubs';
 import { RiderSelectorPanel } from './RiderSelectorPanel';
+import {
+  LocationRoutePicker,
+  type ComputedRouteInfo,
+} from './LocationRoutePicker';
+import type { LocationPoint } from '../utils/mapsQuota';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -55,6 +66,12 @@ interface CartDrawerProps {
   onRemoveItem: (listingId: string) => void;
   onClearCart: () => void;
   isOnline: boolean;
+  lowBandwidth?: boolean;
+  quotaExceeded?: boolean;
+  pickupLocation?: LocationPoint | null;
+  onPickupLocationChange?: (point: LocationPoint) => void;
+  userLocation?: LocationPoint | null;
+  onUserLocationChange?: (point: LocationPoint) => void;
   isSignedIn: boolean;
   defaultBuyerName: string;
   defaultLandmark: string;
@@ -64,6 +81,9 @@ interface CartDrawerProps {
     buyerName: string;
     deliveryMode: DeliveryMode;
     deliveryLandmark: string;
+    aggregationHubId?: string;
+    aggregationHubName?: string;
+    pickupPointNote?: string;
     deliveryVehicle?: DeliveryVehicleType;
     deliveryDistanceKm?: number;
     deliveryWeightKg?: number;
@@ -93,6 +113,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onRemoveItem,
   onClearCart,
   isOnline,
+  lowBandwidth = false,
+  quotaExceeded = false,
+  pickupLocation = null,
+  onPickupLocationChange,
+  userLocation = null,
+  onUserLocationChange,
   isSignedIn,
   defaultBuyerName,
   defaultLandmark,
@@ -116,11 +142,55 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState('');
   const [customDistanceKm, setCustomDistanceKm] = useState<number | null>(null);
+  const [liveRouteDistanceKm, setLiveRouteDistanceKm] = useState<number | null>(null);
+  const [originPoint, setOriginPoint] = useState<LocationPoint>(() =>
+    pickupLocation && pickupLocation.label
+      ? pickupLocation
+      : {
+          label: cart[0]?.listing.district || 'Central Consolidated Hub',
+          source: 'manual',
+        }
+  );
+  const [destPoint, setDestPoint] = useState<LocationPoint>(() =>
+    userLocation && userLocation.label
+      ? userLocation
+      : { label: URBAN_DELIVERY_AREAS[0], source: 'manual' }
+  );
   const [selectedVehicle, setSelectedVehicle] = useState<DeliveryVehicleType>('motorcycle');
   const [selectedRider, setSelectedRider] = useState<RiderProfile | null>(null);
   const [agreementAccepted, setAgreementAccepted] = useState(true);
+  const [selectedHubId, setSelectedHubId] = useState('');
+  const [pickupPointNote, setPickupPointNote] = useState('');
 
   const checkoutFormRef = useRef<HTMLFormElement | null>(null);
+  const firstListingDistrict = cart[0]?.listing.district || 'Central Consolidated Hub';
+
+  // Sync pickup origin from saved route planner or fall back to first item's farm/market district
+  useEffect(() => {
+    if (pickupLocation?.label) {
+      setOriginPoint(pickupLocation);
+    } else {
+      setOriginPoint({
+        label: firstListingDistrict,
+        source: 'manual',
+      });
+    }
+    setLiveRouteDistanceKm(null);
+    setCustomDistanceKm(null);
+  }, [
+    isOpen,
+    firstListingDistrict,
+    pickupLocation?.label,
+    pickupLocation?.lat,
+    pickupLocation?.lng,
+  ]);
+
+  // Pre-fill destination from auto-detected global userLocation when drawer opens
+  useEffect(() => {
+    if (isOpen && userLocation?.label) {
+      setDestPoint(userLocation);
+    }
+  }, [isOpen, userLocation?.label, userLocation?.lat, userLocation?.lng]);
 
   useEffect(() => {
     if (defaultLandmark && !deliveryLandmark) setDeliveryLandmark(defaultLandmark);
@@ -151,18 +221,69 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const isDoorstep = deliveryMode === 'Doorstep Delivery';
   const needsRider = deliveryMode !== 'Farm Pickup';
 
-  const originDistrict = cart[0]?.listing.district || 'Central Consolidated Hub';
-  const destinationLabel = isDoorstep
-    ? urbanArea
-    : deliveryLandmark.trim() || urbanArea;
+  const originDistrict = originPoint.label.trim() || firstListingDistrict;
+  const destinationLabel =
+    destPoint.label.trim() || (isDoorstep ? urbanArea : deliveryLandmark.trim() || urbanArea);
   const totalWeightKg = useMemo(() => calculateCartWeightKg(cart), [cart]);
   const estimatedDistanceKm = useMemo(
     () => estimateRouteDistanceKm(originDistrict, destinationLabel),
     [originDistrict, destinationLabel]
   );
-  const activeDistanceKm = customDistanceKm ?? estimatedDistanceKm;
+  const activeDistanceKm = customDistanceKm ?? liveRouteDistanceKm ?? estimatedDistanceKm;
   const agreementTier = useMemo(() => getAgreementTierForCart(cart), [cart]);
   const isBulkAgreement = agreementTier === 'bulk_binding';
+  const showHubSelector =
+    isBulkAgreement ||
+    deliveryMode === 'Market Hub Drop-off' ||
+    deliveryMode === 'Farm Pickup' ||
+    cart.some((c) => Boolean(c.listing.aggregationHubId));
+
+  const cartHubIds = useMemo(
+    () =>
+      Array.from(
+        new Set(cart.map((c) => c.listing.aggregationHubId).filter(Boolean) as string[])
+      ),
+    [cart]
+  );
+
+  const rankedHubs = useMemo(
+    () =>
+      getRecommendedHubs(
+        cart.map((c) => `${c.listing.district} ${c.listing.aggregationHubName || ''}`),
+        cart.map((c) => c.listing.category)
+      ),
+    [cart]
+  );
+
+  const activeHub = findHubById(selectedHubId);
+
+  // Auto-select default consolidated hub when drawer opens for bulk / hub-linked items
+  useEffect(() => {
+    if (!isOpen || cart.length === 0) return;
+    if (selectedHubId) return;
+    if (cartHubIds.length === 1) {
+      const hub = findHubById(cartHubIds[0]);
+      if (hub) {
+        setSelectedHubId(hub.id);
+        setPickupPointNote(
+          (cart.find((c) => c.listing.pickupPointNote)?.listing.pickupPointNote ||
+            `${hub.addressHint} (${hub.operatingHours})`).slice(
+            0,
+            BLUEPRINT_LIMITS.maxPickupPointNoteLength
+          )
+        );
+      }
+    } else if (isBulkAgreement && rankedHubs[0]) {
+      setSelectedHubId(rankedHubs[0].id);
+      setPickupPointNote(
+        `${rankedHubs[0].addressHint} (${rankedHubs[0].operatingHours})`.slice(
+          0,
+          BLUEPRINT_LIMITS.maxPickupPointNoteLength
+        )
+      );
+    }
+  }, [isOpen, cart.length, cartHubIds, isBulkAgreement, rankedHubs, selectedHubId]);
+
   const inspectionWindow = useMemo(
     () =>
       getInspectionWindowForItems(
@@ -237,11 +358,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       return;
     }
 
+    const routePrefix =
+      needsRider && originDistrict && destinationLabel
+        ? `${originDistrict} -> ${destinationLabel}: `
+        : '';
     const composedLandmark = isDoorstep
-      ? `${urbanArea ? `${urbanArea} — ` : ''}${rawAddress} (${deliveryWindow})`
+      ? `${routePrefix}${rawAddress} (${deliveryWindow})`
           .trim()
           .slice(0, BLUEPRINT_LIMITS.maxLandmarkLength)
-      : rawAddress.slice(0, BLUEPRINT_LIMITS.maxLandmarkLength);
+      : `${routePrefix}${rawAddress}`.trim().slice(0, BLUEPRINT_LIMITS.maxLandmarkLength);
 
     if (isMobileMoney) {
       const cleanPhone = mobileMoneyPhone.trim();
@@ -273,6 +398,22 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         buyerName: cleanName,
         deliveryMode,
         deliveryLandmark: composedLandmark,
+        ...(activeHub
+          ? {
+              aggregationHubId: activeHub.id,
+              aggregationHubName: activeHub.name.slice(
+                0,
+                BLUEPRINT_LIMITS.maxHubNameLength
+              ),
+            }
+          : {}),
+        ...(pickupPointNote.trim()
+          ? {
+              pickupPointNote: pickupPointNote
+                .trim()
+                .slice(0, BLUEPRINT_LIMITS.maxPickupPointNoteLength),
+            }
+          : {}),
         ...(needsRider
           ? {
               deliveryVehicle: activeVehicleOption.id,
@@ -524,47 +665,127 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   </div>
                 </div>
 
-                {isDoorstep && (
-                  <div className="bg-[#F8FAF7] border border-[#DCE3DA] rounded-xl p-3.5 space-y-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-[#35473D] mb-1.5">
-                        Urban Center / Estate Zone
-                      </label>
-                      <div className="flex flex-wrap gap-1.5">
-                        {URBAN_DELIVERY_AREAS.map((area) => (
-                          <button
-                            key={area}
-                            type="button"
-                            onClick={() => setUrbanArea(area)}
-                            className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                              urbanArea === area
-                                ? 'border-[#1B6B3A] bg-[#1B6B3A] text-white'
-                                : 'border-[#DCE3DA] bg-white text-[#35473D] hover:bg-[#EDF5F0]'
-                            }`}
-                          >
-                            {area}
-                          </button>
-                        ))}
+                {showHubSelector && (
+                  <div className="bg-[#EDF5F0]/70 border border-[#C7DEC9] rounded-xl p-3.5 space-y-2.5">
+                    <div className="flex items-start gap-2">
+                      <Warehouse className="w-4 h-4 text-[#1B6B3A] shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[#14281D]">
+                          {cartHubIds.length > 1 || farmerCount > 1
+                            ? 'Consolidate at 1 Bulk Aggregation Hub'
+                            : 'Aggregation Hub & Pickup Point'}
+                        </p>
+                        <p className="text-[11px] text-[#35473D] leading-snug">
+                          {cartHubIds.length > 1 || farmerCount > 1
+                            ? 'Your cart spans multiple farms/hubs. Pick one depot to consolidate loading and save on lorry/pickup fees.'
+                            : 'Use a verified depot with weighbridge, cold room, or sealed crate bay for bulk pickup & drop-off.'}
+                        </p>
                       </div>
                     </div>
+                    <select
+                      aria-label="Choose aggregation hub"
+                      value={selectedHubId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setSelectedHubId(nextId);
+                        const hub = findHubById(nextId);
+                        if (hub) {
+                          const point: LocationPoint = {
+                            label: `${hub.name} (${hub.dockCode})`,
+                            lat: hub.lat,
+                            lng: hub.lng,
+                            source: 'places',
+                          };
+                          setOriginPoint(point);
+                          setLiveRouteDistanceKm(null);
+                          setCustomDistanceKm(null);
+                          onPickupLocationChange?.(point);
+                          setPickupPointNote(
+                            `${hub.addressHint} (${hub.operatingHours})`.slice(
+                              0,
+                              BLUEPRINT_LIMITS.maxPickupPointNoteLength
+                            )
+                          );
+                        } else {
+                          setPickupPointNote('');
+                        }
+                      }}
+                      className="w-full min-h-[42px] px-3 py-1.5 text-xs bg-white border border-[#C7DEC9] rounded-lg text-[#14281D]"
+                    >
+                      <option value="">Direct Farm-Gate Pickup (No Shared Hub)</option>
+                      {rankedHubs.map((hub) => (
+                        <option key={hub.id} value={hub.id}>
+                          {formatHubOptionLabel(hub)}
+                        </option>
+                      ))}
+                    </select>
+                    {activeHub && (
+                      <>
+                        <p className="text-[11px] text-[#14532D]">
+                          {activeHub.facilities.join(' · ')} · Open {activeHub.operatingHours}
+                        </p>
+                        <input
+                          type="text"
+                          value={pickupPointNote}
+                          onChange={(e) => setPickupPointNote(e.target.value)}
+                          maxLength={BLUEPRINT_LIMITS.maxPickupPointNoteLength}
+                          placeholder="Specific bay / gate note (e.g., Weighbridge Gate B)"
+                          className="w-full min-h-[38px] px-3 py-1.5 text-xs bg-white border border-[#C7DEC9] rounded-lg text-[#14281D]"
+                        />
+                      </>
+                    )}
+                  </div>
+                )}
 
-                    <div>
-                      <label className="block text-xs font-semibold text-[#35473D] mb-1.5 flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5 text-[#1B6B3A]" />
-                        <span>Drop-off Time Window</span>
-                      </label>
-                      <select
-                        value={deliveryWindow}
-                        onChange={(e) => setDeliveryWindow(e.target.value)}
-                        className="w-full min-h-[42px] px-3 py-1.5 text-xs bg-white border border-[#DCE3DA] rounded-lg text-[#14281D]"
-                      >
-                        {DELIVERY_WINDOWS.map((win) => (
-                          <option key={win} value={win}>
-                            {win}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                {needsRider && (
+                  <LocationRoutePicker
+                    origin={originPoint}
+                    destination={destPoint}
+                    onOriginChange={(next) => {
+                      setOriginPoint(next);
+                      setLiveRouteDistanceKm(null);
+                      setCustomDistanceKm(null);
+                      if (next.source === 'gps' || next.source === 'places') {
+                        onPickupLocationChange?.(next);
+                      }
+                    }}
+                    onDestinationChange={(next) => {
+                      setDestPoint(next);
+                      setUrbanArea(next.label);
+                      setLiveRouteDistanceKm(null);
+                      setCustomDistanceKm(null);
+                      if (next.source === 'gps' || next.source === 'places') {
+                        onUserLocationChange?.(next);
+                      }
+                    }}
+                    onRouteComputed={(info: ComputedRouteInfo) => {
+                      setLiveRouteDistanceKm(info.distanceKm);
+                      setCustomDistanceKm(null);
+                    }}
+                    isOnline={isOnline}
+                    lowBandwidth={lowBandwidth}
+                    quotaExceeded={quotaExceeded}
+                    quickDestinations={[...URBAN_DELIVERY_AREAS]}
+                  />
+                )}
+
+                {isDoorstep && (
+                  <div className="bg-[#F8FAF7] border border-[#DCE3DA] rounded-xl p-3.5">
+                    <label className="block text-xs font-semibold text-[#35473D] mb-1.5 flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5 text-[#1B6B3A]" />
+                      <span>Drop-off Time Window</span>
+                    </label>
+                    <select
+                      value={deliveryWindow}
+                      onChange={(e) => setDeliveryWindow(e.target.value)}
+                      className="w-full min-h-[42px] px-3 py-1.5 text-xs bg-white border border-[#DCE3DA] rounded-lg text-[#14281D]"
+                    >
+                      {DELIVERY_WINDOWS.map((win) => (
+                        <option key={win} value={win}>
+                          {win}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 )}
 

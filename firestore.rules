@@ -63,7 +63,8 @@ service cloud.firestore {
           'farmerId', 'farmerName', 'farmName', 'district', 'shortcode',
           'title', 'description', 'category', 'unit', 'pricePerUnit', 'availableQty',
           'minOrderQty', 'harvestLabel', 'deliveryModes', 'imageKey',
-          'status', 'lastOrderId', 'createdAt', 'updatedAt'
+          'status', 'lastOrderId', 'aggregationHubId', 'aggregationHubName',
+          'pickupPointNote', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.farmerId)
         && data.farmerName is string && data.farmerName.size() >= 2 && data.farmerName.size() <= 80
@@ -83,6 +84,9 @@ service cloud.firestore {
         && data.imageKey is string && data.imageKey.size() >= 2 && data.imageKey.size() <= 40
         && data.status in ['active', 'paused']
         && (!('lastOrderId' in data) || isValidId(data.lastOrderId))
+        && (!('aggregationHubId' in data) || (data.aggregationHubId is string && data.aggregationHubId.size() >= 1 && data.aggregationHubId.size() <= 64 && data.aggregationHubId.matches('^[a-zA-Z0-9_\\-]+$')))
+        && (!('aggregationHubName' in data) || (data.aggregationHubName is string && data.aggregationHubName.size() >= 2 && data.aggregationHubName.size() <= 100))
+        && (!('pickupPointNote' in data) || (data.pickupPointNote is string && data.pickupPointNote.size() <= 120))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -108,7 +112,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'orderCode', 'buyerId', 'buyerName', 'farmerId', 'farmName',
           'items', 'summaryText', 'totalAmount', 'deliveryMode',
-          'deliveryLandmark', 'deliveryVehicle', 'deliveryDistanceKm',
+          'deliveryLandmark', 'aggregationHubId', 'aggregationHubName',
+          'pickupPointNote', 'deliveryVehicle', 'deliveryDistanceKm',
           'deliveryWeightKg', 'deliveryFee', 'assignedRiderName',
           'assignedRiderVehiclePlate', 'assignedRiderPhone',
           'paymentMethod', 'paymentStatus',
@@ -129,6 +134,9 @@ service cloud.firestore {
         && data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 100000000
         && data.deliveryMode in ['Doorstep Delivery', 'Farm Pickup', 'Regional Courier', 'Market Hub Drop-off']
         && data.deliveryLandmark is string && data.deliveryLandmark.size() >= 2 && data.deliveryLandmark.size() <= 160
+        && (!('aggregationHubId' in data) || (data.aggregationHubId is string && data.aggregationHubId.size() >= 1 && data.aggregationHubId.size() <= 64 && data.aggregationHubId.matches('^[a-zA-Z0-9_\\-]+$')))
+        && (!('aggregationHubName' in data) || (data.aggregationHubName is string && data.aggregationHubName.size() >= 2 && data.aggregationHubName.size() <= 100))
+        && (!('pickupPointNote' in data) || (data.pickupPointNote is string && data.pickupPointNote.size() <= 120))
         && (!('deliveryVehicle' in data) || data.deliveryVehicle in ['motorcycle', 'pickup', 'lorry'])
         && (!('deliveryDistanceKm' in data) || (data.deliveryDistanceKm is number && data.deliveryDistanceKm >= 0 && data.deliveryDistanceKm <= 5000))
         && (!('deliveryWeightKg' in data) || (data.deliveryWeightKg is number && data.deliveryWeightKg >= 0 && data.deliveryWeightKg <= 100000))
@@ -280,7 +288,8 @@ service cloud.firestore {
             existing().farmerId == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'description', 'category', 'unit', 'pricePerUnit', 'availableQty',
-              'minOrderQty', 'harvestLabel', 'deliveryModes', 'status', 'updatedAt'
+              'minOrderQty', 'harvestLabel', 'deliveryModes', 'status',
+              'aggregationHubId', 'aggregationHubName', 'pickupPointNote', 'updatedAt'
             ])
           ) || (
             existing().status == 'active'
@@ -391,10 +400,12 @@ service cloud.firestore {
 
       match /claims/{claimId} {
         allow get: if isValidId(orderId) && isValidId(claimId) && isSignedIn() && (
-          existing().buyerId == request.auth.uid || existing().farmerId == request.auth.uid
+          get(/databases/$(database)/documents/orders/$(orderId)).data.buyerId == request.auth.uid ||
+          get(/databases/$(database)/documents/orders/$(orderId)).data.farmerId == request.auth.uid
         );
         allow list: if isValidId(orderId) && isSignedIn() && (
-          resource.data.buyerId == request.auth.uid || resource.data.farmerId == request.auth.uid
+          get(/databases/$(database)/documents/orders/$(orderId)).data.buyerId == request.auth.uid ||
+          get(/databases/$(database)/documents/orders/$(orderId)).data.farmerId == request.auth.uid
         );
         allow create: if isVerified() && isValidId(orderId) && isValidId(claimId)
           && isValidOrderClaim(incoming())

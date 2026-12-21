@@ -26,8 +26,10 @@ import {
   Bike,
   FileCheck2,
   RotateCcw,
+  Warehouse,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { findHubById } from '../data/aggregationHubs';
 import { DeliveryReceiptModal } from './DeliveryReceiptModal';
 import { OrderTrackingTimeline } from './OrderTrackingTimeline';
 import { TradeAgreementModal } from './TradeAgreementModal';
@@ -333,7 +335,9 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
       !authReady ||
       !currentUserId ||
       !activeOrder ||
-      activeOrder.isOfflineQueued
+      activeOrder.isOfflineQueued ||
+      (activeOrder.buyerId !== currentUserId &&
+        activeOrder.farmerId !== currentUserId)
     ) {
       setMessages([]);
       return;
@@ -369,14 +373,23 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
     );
 
     return unsubscribe;
-  }, [authReady, currentUserId, activeOrder?.id, activeOrder?.isOfflineQueued]);
+  }, [
+    authReady,
+    currentUserId,
+    activeOrder?.id,
+    activeOrder?.buyerId,
+    activeOrder?.farmerId,
+    activeOrder?.isOfflineQueued,
+  ]);
 
   useEffect(() => {
     if (
       !authReady ||
       !currentUserId ||
       !activeOrder ||
-      activeOrder.isOfflineQueued
+      activeOrder.isOfflineQueued ||
+      (activeOrder.buyerId !== currentUserId &&
+        activeOrder.farmerId !== currentUserId)
     ) {
       setClaims([]);
       return;
@@ -419,7 +432,14 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
     );
 
     return unsubscribe;
-  }, [authReady, currentUserId, activeOrder?.id, activeOrder?.isOfflineQueued]);
+  }, [
+    authReady,
+    currentUserId,
+    activeOrder?.id,
+    activeOrder?.buyerId,
+    activeOrder?.farmerId,
+    activeOrder?.isOfflineQueued,
+  ]);
 
   if (!currentUserId) {
     return (
@@ -611,6 +631,32 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
 
                 {/* Live 5-Stage Order & Delivery Milestone Tracker */}
                 <OrderTrackingTimeline order={activeOrder} />
+
+                {/* Consolidated Bulk Aggregation Hub / Pickup Point Card */}
+                {(activeOrder.aggregationHubName || activeOrder.pickupPointNote) && (() => {
+                  const hub = findHubById(activeOrder.aggregationHubId);
+                  return (
+                    <div className="bg-[#EDF5F0] border border-[#C7DEC9] rounded-xl p-4 flex items-start gap-3">
+                      <div className="w-9 h-9 rounded-lg bg-white border border-[#C7DEC9] flex items-center justify-center shrink-0">
+                        <Warehouse className="w-4 h-4 text-[#1B6B3A]" />
+                      </div>
+                      <div className="min-w-0 text-xs space-y-0.5">
+                        <p className="font-semibold text-[#14281D]">
+                          Consolidated Aggregation Hub: {activeOrder.aggregationHubName || hub?.name || 'Regional Depot'}
+                          {hub ? ` (${hub.dockCode})` : ''}
+                        </p>
+                        {activeOrder.pickupPointNote && (
+                          <p className="text-[#35473D]">{activeOrder.pickupPointNote}</p>
+                        )}
+                        {hub && (
+                          <p className="text-[11px] text-[#4B5B51]">
+                            {hub.facilities.join(' · ')} · Hours: {hub.operatingHours}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Linked Rider & Vehicle Card */}
                 {(activeOrder.deliveryVehicle || activeOrder.assignedRiderName) && (

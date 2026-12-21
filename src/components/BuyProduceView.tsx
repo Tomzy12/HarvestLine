@@ -13,6 +13,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Bike,
+  Warehouse,
 } from 'lucide-react';
 import {
   CENTRAL_HUB_ID,
@@ -26,6 +27,7 @@ import {
   type ProduceOrder,
   type VarietyBasketPreset,
 } from '../types/marketplace';
+import { AGGREGATION_HUBS, findHubById } from '../data/aggregationHubs';
 import { PRODUCE_IMAGES } from '../data/starterListings';
 import { useCurrency } from '../context/CurrencyContext';
 import {
@@ -106,6 +108,7 @@ export const BuyProduceView: React.FC<BuyProduceViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [packSize, setPackSize] = useState<PackSizeFilter>('all');
   const [category, setCategory] = useState<'All' | ProduceCategory>('All');
+  const [hubFilter, setHubFilter] = useState<string>('all');
   const [inStockOnly, setInStockOnly] = useState(false);
 
   const inStockCount = useMemo(
@@ -115,10 +118,19 @@ export const BuyProduceView: React.FC<BuyProduceViewProps> = ({
     [catalog]
   );
 
+  const activeHubsInCatalog = useMemo(() => {
+    const ids = new Set<string>();
+    for (const item of catalog) {
+      if (item.aggregationHubId) ids.add(item.aggregationHubId);
+    }
+    return AGGREGATION_HUBS.filter((h) => ids.has(h.id));
+  }, [catalog]);
+
   const filteredListings = useMemo(() => {
     const term = searchQuery.trim().toLowerCase();
     return catalog.filter((item) => {
       if (category !== 'All' && item.category !== category) return false;
+      if (hubFilter !== 'all' && item.aggregationHubId !== hubFilter) return false;
       const smallPack = isSmallPackListing(item);
       if (packSize === 'small_pack' && !smallPack) return false;
       if (packSize === 'bulk' && smallPack) return false;
@@ -130,11 +142,12 @@ export const BuyProduceView: React.FC<BuyProduceViewProps> = ({
         item.title.toLowerCase().includes(term) ||
         item.farmName.toLowerCase().includes(term) ||
         item.district.toLowerCase().includes(term) ||
+        (item.aggregationHubName || '').toLowerCase().includes(term) ||
         item.shortcode.toLowerCase().includes(term) ||
         item.category.toLowerCase().includes(term)
       );
     });
-  }, [catalog, searchQuery, packSize, category, inStockOnly]);
+  }, [catalog, searchQuery, packSize, category, hubFilter, inStockOnly]);
 
   const cartSubtotal = useMemo(
     () =>
@@ -191,6 +204,7 @@ export const BuyProduceView: React.FC<BuyProduceViewProps> = ({
     setSearchQuery('');
     setPackSize('all');
     setCategory('All');
+    setHubFilter('all');
     setInStockOnly(false);
   };
 
@@ -385,6 +399,20 @@ export const BuyProduceView: React.FC<BuyProduceViewProps> = ({
                 ))}
               </div>
 
+              <select
+                aria-label="Filter by aggregation hub"
+                value={hubFilter}
+                onChange={(e) => setHubFilter(e.target.value)}
+                className="min-h-[36px] px-3 py-1.5 text-xs bg-[#F8FAF7] border border-[#DCE3DA] rounded-lg text-[#14281D] max-w-full sm:max-w-[260px]"
+              >
+                <option value="all">All Aggregation Hubs / Farms</option>
+                {activeHubsInCatalog.map((hub) => (
+                  <option key={hub.id} value={hub.id}>
+                    {hub.town} · {hub.name} ({hub.dockCode})
+                  </option>
+                ))}
+              </select>
+
               <label className="inline-flex items-center gap-2 text-xs font-medium text-[#35473D] cursor-pointer min-h-[36px]">
                 <input
                   type="checkbox"
@@ -395,6 +423,23 @@ export const BuyProduceView: React.FC<BuyProduceViewProps> = ({
                 <span>In stock only</span>
               </label>
             </div>
+            {hubFilter !== 'all' && (() => {
+              const chosenHub = findHubById(hubFilter);
+              if (!chosenHub) return null;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#EDF5F0] border border-[#C7DEC9] px-3.5 py-2 text-xs text-[#14532D]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Warehouse className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      <strong>{chosenHub.name}</strong> ({chosenHub.dockCode}) · {chosenHub.addressHint} · {chosenHub.operatingHours}
+                    </span>
+                  </span>
+                  <span className="text-[11px] font-medium">
+                    {chosenHub.facilities.join(' · ')}
+                  </span>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Order Sheet List */}
@@ -479,6 +524,7 @@ export const BuyProduceView: React.FC<BuyProduceViewProps> = ({
                         </button>
                         <p className="text-[11px] text-[#526058] truncate">
                           {item.district} · Min {item.minOrderQty} {item.unit}
+                          {item.aggregationHubName ? ` · Hub: ${item.aggregationHubName}` : ''}
                         </p>
                       </div>
                     </div>

@@ -41,12 +41,14 @@ import {
   Bot,
   Truck,
   Minus,
+  MapPin,
 } from 'lucide-react';
 import {
   auth,
   db,
   googleProvider,
   handleFirestoreError,
+  isFirestoreOfflineError,
   OperationType,
 } from './firebase';
 import {
@@ -114,6 +116,17 @@ import { VarietyBasketsSection } from './components/VarietyBasketsSection';
 import { BuyProduceView } from './components/BuyProduceView';
 import { SITE_CONTACT } from './config/siteContact';
 import { useCurrency } from './context/CurrencyContext';
+import {
+  LocationRoutePicker,
+  type ComputedRouteInfo,
+} from './components/LocationRoutePicker';
+import {
+  loadSavedPickupLocation,
+  loadSavedUserLocation,
+  savePickupLocation,
+  saveUserLocation,
+  type LocationPoint,
+} from './utils/mapsQuota';
 
 type ActiveView = 'market' | 'buy' | 'orders' | 'sms' | 'sell' | 'support';
 
@@ -146,6 +159,18 @@ export default function App() {
     readStorageJson<boolean>(STORAGE_KEYS.lowBandwidth, false)
   );
   const [showIOSInstallModal, setShowIOSInstallModal] = useState(false);
+
+  // Google Maps quota safeguard & nationwide From -> To route state
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+  const [pickupLocation, setPickupLocation] = useState<LocationPoint | null>(() =>
+    loadSavedPickupLocation()
+  );
+  const [userLocation, setUserLocation] = useState<LocationPoint | null>(() =>
+    loadSavedUserLocation()
+  );
+  const [plannedRouteInfo, setPlannedRouteInfo] =
+    useState<ComputedRouteInfo | null>(null);
+  const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
 
   // Auth state
   const [authReady, setAuthReady] = useState(false);
@@ -208,6 +233,29 @@ export default function App() {
     setTimeout(() => {
       setToastMessage((prev) => (prev === msg ? '' : prev));
     }, 4500);
+  }, []);
+
+  const handleUserLocationChange = useCallback(
+    (point: LocationPoint) => {
+      setUserLocation(point);
+      saveUserLocation(point);
+    },
+    []
+  );
+
+  const handlePickupLocationChange = useCallback(
+    (point: LocationPoint) => {
+      setPickupLocation(point);
+      savePickupLocation(point);
+    },
+    []
+  );
+
+  // Tier 1/2 Google Maps Platform quota banner listener
+  useEffect(() => {
+    const onQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
 
   // Sync canonical & OpenGraph URLs dynamically for search engines & link previews
@@ -281,13 +329,29 @@ export default function App() {
 
   // Ensure public user doc & load private contact prefs on sign-in
   useEffect(() => {
-    if (!authReady || !user) return;
+    if (!authReady || !user || !isOnline) return;
 
+    let cancelled = false;
     const ensureProfileAndContact = async () => {
       const userPath = `users/${user.uid}`;
+      let userExists = true;
       try {
         const userSnap = await getDoc(doc(db, 'users', user.uid));
-        if (!userSnap.exists()) {
+        userExists = userSnap.exists();
+      } catch (error) {
+        if (isFirestoreOfflineError(error)) {
+          console.warn(
+            'Profile sync deferred while Firestore backend is unreachable.'
+          );
+          return;
+        }
+        handleFirestoreError(error, OperationType.GET, userPath);
+      }
+
+      if (cancelled) return;
+
+      if (!userExists) {
+        try {
           await setDoc(doc(db, 'users', user.uid), {
             uid: user.uid,
             displayName: (user.displayName || 'Farm Marketplace Member').slice(
@@ -299,27 +363,44 @@ export default function App() {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
+        } catch (error) {
+          if (isFirestoreOfflineError(error)) {
+            console.warn(
+              'Profile creation deferred while Firestore backend is unreachable.'
+            );
+            return;
+          }
+          handleFirestoreError(error, OperationType.WRITE, userPath);
         }
-      } catch (error) {
-        handleFirestoreError(error, OperationType.WRITE, userPath);
       }
+
+      if (cancelled) return;
 
       const contactPath = `users/${user.uid}/private/contact`;
       try {
         const contactSnap = await getDoc(doc(db, 'users', user.uid, 'private', 'contact'));
-        if (contactSnap.exists()) {
+        if (!cancelled && contactSnap.exists()) {
           const data = contactSnap.data();
           setSavedPhone(String(data.phone || ''));
           setSavedLandmark(String(data.defaultLandmark || ''));
           setSmsOptIn(Boolean(data.smsOptIn ?? true));
         }
       } catch (error) {
+        if (isFirestoreOfflineError(error)) {
+          console.warn(
+            'Private contact sync deferred while Firestore backend is unreachable.'
+          );
+          return;
+        }
         handleFirestoreError(error, OperationType.GET, contactPath);
       }
     };
 
     void ensureProfileAndContact();
-  }, [authReady, user]);
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user, isOnline]);
 
   // Live active listings subscription (public catalog)
   useEffect(() => {
@@ -350,6 +431,15 @@ export default function App() {
             minOrderQty: Number(data.minOrderQty || 1),
             harvestLabel: String(data.harvestLabel || 'Fresh Harvest'),
             deliveryModes: String(data.deliveryModes || 'Farm Pickup'),
+            aggregationHubId: data.aggregationHubId
+              ? String(data.aggregationHubId)
+              : undefined,
+            aggregationHubName: data.aggregationHubName
+              ? String(data.aggregationHubName)
+              : undefined,
+            pickupPointNote: data.pickupPointNote
+              ? String(data.pickupPointNote)
+              : undefined,
             imageKey: String(data.imageKey || 'tomatoes'),
             status: data.status === 'paused' ? 'paused' : 'active',
             createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
@@ -404,6 +494,15 @@ export default function App() {
             minOrderQty: Number(data.minOrderQty || 1),
             harvestLabel: String(data.harvestLabel || ''),
             deliveryModes: String(data.deliveryModes || ''),
+            aggregationHubId: data.aggregationHubId
+              ? String(data.aggregationHubId)
+              : undefined,
+            aggregationHubName: data.aggregationHubName
+              ? String(data.aggregationHubName)
+              : undefined,
+            pickupPointNote: data.pickupPointNote
+              ? String(data.pickupPointNote)
+              : undefined,
             imageKey: String(data.imageKey || 'tomatoes'),
             status: data.status === 'paused' ? 'paused' : 'active',
             createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
@@ -449,6 +548,15 @@ export default function App() {
             totalAmount: Number(data.totalAmount || 0),
             deliveryMode: data.deliveryMode as DeliveryMode,
             deliveryLandmark: String(data.deliveryLandmark || ''),
+            aggregationHubId: data.aggregationHubId
+              ? String(data.aggregationHubId)
+              : undefined,
+            aggregationHubName: data.aggregationHubName
+              ? String(data.aggregationHubName)
+              : undefined,
+            pickupPointNote: data.pickupPointNote
+              ? String(data.pickupPointNote)
+              : undefined,
             deliveryVehicle: data.deliveryVehicle as DeliveryVehicleType | undefined,
             deliveryDistanceKm:
               typeof data.deliveryDistanceKm === 'number'
@@ -527,6 +635,15 @@ export default function App() {
             totalAmount: Number(data.totalAmount || 0),
             deliveryMode: data.deliveryMode as DeliveryMode,
             deliveryLandmark: String(data.deliveryLandmark || ''),
+            aggregationHubId: data.aggregationHubId
+              ? String(data.aggregationHubId)
+              : undefined,
+            aggregationHubName: data.aggregationHubName
+              ? String(data.aggregationHubName)
+              : undefined,
+            pickupPointNote: data.pickupPointNote
+              ? String(data.pickupPointNote)
+              : undefined,
             deliveryVehicle: data.deliveryVehicle as DeliveryVehicleType | undefined,
             deliveryDistanceKm:
               typeof data.deliveryDistanceKm === 'number'
@@ -709,6 +826,9 @@ export default function App() {
       totalAmount: q.totalAmount,
       deliveryMode: q.deliveryMode,
       deliveryLandmark: q.deliveryLandmark,
+      aggregationHubId: q.aggregationHubId,
+      aggregationHubName: q.aggregationHubName,
+      pickupPointNote: q.pickupPointNote,
       deliveryVehicle: q.deliveryVehicle,
       deliveryDistanceKm: q.deliveryDistanceKm,
       deliveryWeightKg: q.deliveryWeightKg,
@@ -913,6 +1033,9 @@ export default function App() {
     items: CartEntry[];
     deliveryMode: DeliveryMode;
     deliveryLandmark: string;
+    aggregationHubId?: string;
+    aggregationHubName?: string;
+    pickupPointNote?: string;
     deliveryVehicle?: DeliveryVehicleType;
     deliveryDistanceKm?: number;
     deliveryWeightKg?: number;
@@ -969,6 +1092,31 @@ export default function App() {
           0,
           BLUEPRINT_LIMITS.maxLandmarkLength
         ),
+        ...(payload.aggregationHubId &&
+        BLUEPRINT_LIMITS.idPattern.test(payload.aggregationHubId)
+          ? {
+              aggregationHubId: payload.aggregationHubId.slice(
+                0,
+                BLUEPRINT_LIMITS.maxHubIdLength
+              ),
+            }
+          : {}),
+        ...(payload.aggregationHubName
+          ? {
+              aggregationHubName: payload.aggregationHubName.slice(
+                0,
+                BLUEPRINT_LIMITS.maxHubNameLength
+              ),
+            }
+          : {}),
+        ...(payload.pickupPointNote
+          ? {
+              pickupPointNote: payload.pickupPointNote.slice(
+                0,
+                BLUEPRINT_LIMITS.maxPickupPointNoteLength
+              ),
+            }
+          : {}),
         ...(payload.deliveryVehicle ? { deliveryVehicle: payload.deliveryVehicle } : {}),
         ...(typeof payload.deliveryDistanceKm === 'number'
           ? { deliveryDistanceKm: payload.deliveryDistanceKm }
@@ -1035,6 +1183,9 @@ export default function App() {
     buyerName: string;
     deliveryMode: DeliveryMode;
     deliveryLandmark: string;
+    aggregationHubId?: string;
+    aggregationHubName?: string;
+    pickupPointNote?: string;
     deliveryVehicle?: DeliveryVehicleType;
     deliveryDistanceKm?: number;
     deliveryWeightKg?: number;
@@ -1111,6 +1262,9 @@ export default function App() {
           totalAmount: total,
           deliveryMode: payload.deliveryMode,
           deliveryLandmark: payload.deliveryLandmark,
+          aggregationHubId: payload.aggregationHubId,
+          aggregationHubName: payload.aggregationHubName,
+          pickupPointNote: payload.pickupPointNote,
           deliveryVehicle: payload.deliveryVehicle,
           deliveryDistanceKm: payload.deliveryDistanceKm,
           deliveryWeightKg: payload.deliveryWeightKg,
@@ -1146,6 +1300,9 @@ export default function App() {
         items: entries,
         deliveryMode: payload.deliveryMode,
         deliveryLandmark: payload.deliveryLandmark,
+        aggregationHubId: payload.aggregationHubId,
+        aggregationHubName: payload.aggregationHubName,
+        pickupPointNote: payload.pickupPointNote,
         deliveryVehicle: payload.deliveryVehicle,
         deliveryDistanceKm: payload.deliveryDistanceKm,
         deliveryWeightKg: payload.deliveryWeightKg,
@@ -1209,6 +1366,31 @@ export default function App() {
               0,
               BLUEPRINT_LIMITS.maxLandmarkLength
             ),
+            ...(item.aggregationHubId &&
+            BLUEPRINT_LIMITS.idPattern.test(item.aggregationHubId)
+              ? {
+                  aggregationHubId: item.aggregationHubId.slice(
+                    0,
+                    BLUEPRINT_LIMITS.maxHubIdLength
+                  ),
+                }
+              : {}),
+            ...(item.aggregationHubName
+              ? {
+                  aggregationHubName: item.aggregationHubName.slice(
+                    0,
+                    BLUEPRINT_LIMITS.maxHubNameLength
+                  ),
+                }
+              : {}),
+            ...(item.pickupPointNote
+              ? {
+                  pickupPointNote: item.pickupPointNote.slice(
+                    0,
+                    BLUEPRINT_LIMITS.maxPickupPointNoteLength
+                  ),
+                }
+              : {}),
             ...(item.deliveryVehicle ? { deliveryVehicle: item.deliveryVehicle } : {}),
             ...(typeof item.deliveryDistanceKm === 'number'
               ? { deliveryDistanceKm: item.deliveryDistanceKm }
@@ -1640,6 +1822,9 @@ export default function App() {
     minOrderQty: number;
     harvestLabel: string;
     deliveryModes: string;
+    aggregationHubId?: string;
+    aggregationHubName?: string;
+    pickupPointNote?: string;
     imageKey: string;
   }) => {
     if (!user) return;
@@ -1659,6 +1844,31 @@ export default function App() {
         minOrderQty: payload.minOrderQty,
         harvestLabel: payload.harvestLabel,
         deliveryModes: payload.deliveryModes,
+        ...(payload.aggregationHubId &&
+        BLUEPRINT_LIMITS.idPattern.test(payload.aggregationHubId)
+          ? {
+              aggregationHubId: payload.aggregationHubId.slice(
+                0,
+                BLUEPRINT_LIMITS.maxHubIdLength
+              ),
+            }
+          : {}),
+        ...(payload.aggregationHubName
+          ? {
+              aggregationHubName: payload.aggregationHubName.slice(
+                0,
+                BLUEPRINT_LIMITS.maxHubNameLength
+              ),
+            }
+          : {}),
+        ...(payload.pickupPointNote
+          ? {
+              pickupPointNote: payload.pickupPointNote.slice(
+                0,
+                BLUEPRINT_LIMITS.maxPickupPointNoteLength
+              ),
+            }
+          : {}),
         imageKey: payload.imageKey,
         status: 'active',
         createdAt: serverTimestamp(),
@@ -1737,6 +1947,15 @@ export default function App() {
           minOrderQty: item.minOrderQty,
           harvestLabel: item.harvestLabel,
           deliveryModes: item.deliveryModes,
+          ...(item.aggregationHubId
+            ? { aggregationHubId: item.aggregationHubId }
+            : {}),
+          ...(item.aggregationHubName
+            ? { aggregationHubName: item.aggregationHubName }
+            : {}),
+          ...(item.pickupPointNote
+            ? { pickupPointNote: item.pickupPointNote }
+            : {}),
           imageKey: item.imageKey,
           status: 'active',
           createdAt: serverTimestamp(),
@@ -1805,6 +2024,23 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F8FAF7] text-[#14281D] flex flex-col pb-20 md:pb-0">
+      {gmpQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+
       {/* Strict 3-Zone Top Bar Contract */}
       <header className="sticky top-0 z-30 bg-[#F8FAF7]/95 backdrop-blur-sm border-b border-[#DCE3DA]">
         <div className="max-w-7xl mx-auto px-4 md:px-8 h-13 md:h-16 flex items-center justify-between gap-4 lg:gap-8">
@@ -1935,6 +2171,27 @@ export default function App() {
             >
               <Truck className="w-3.5 h-3.5 text-[#1B6B3A]" />
               <span>Track Order</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsLocationModalOpen(true)}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-lg border font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap max-w-[260px] ${
+                userLocation?.label || pickupLocation?.label
+                  ? 'border-[#C7DEC9] bg-[#EDF5F0] text-[#14532D]'
+                  : 'border-[#DCE3DA] bg-white text-[#14281D] hover:bg-[#EDF5F0]'
+              }`}
+            >
+              <MapPin className="w-3.5 h-3.5 text-[#1B6B3A] shrink-0" />
+              <span className="truncate">
+                {pickupLocation?.label && userLocation?.label
+                  ? `${pickupLocation.label} → ${userLocation.label}`
+                  : userLocation?.label
+                    ? `To: ${userLocation.label}`
+                    : pickupLocation?.label
+                      ? `From: ${pickupLocation.label}`
+                      : 'Set Route (From → To)'}
+              </span>
             </button>
 
             <button
@@ -2645,6 +2902,9 @@ export default function App() {
             myListings={myDbListings}
             hasLiveListingsInDb={liveListings.length > 0}
             isOnline={isOnline}
+            quotaExceeded={gmpQuotaExceeded}
+            userLocation={userLocation}
+            onUserLocationChange={handleUserLocationChange}
             savedPhone={savedPhone}
             savedLandmark={savedLandmark}
             smsOptIn={smsOptIn}
@@ -2860,6 +3120,12 @@ export default function App() {
         onRemoveItem={handleRemoveCartItem}
         onClearCart={() => setCart([])}
         isOnline={isOnline}
+        lowBandwidth={lowBandwidth}
+        quotaExceeded={gmpQuotaExceeded}
+        pickupLocation={pickupLocation}
+        onPickupLocationChange={handlePickupLocationChange}
+        userLocation={userLocation}
+        onUserLocationChange={handleUserLocationChange}
         isSignedIn={Boolean(user)}
         defaultBuyerName={user?.displayName || ''}
         defaultLandmark={savedLandmark}
@@ -2965,6 +3231,96 @@ export default function App() {
         order={quickReceiptOrder}
         onClose={() => setQuickReceiptOrder(null)}
       />
+
+      {isLocationModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#14281D]/55 backdrop-blur-xs p-4 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Set Delivery Route (From to To)"
+        >
+          <div className="w-full max-w-lg my-auto rounded-2xl bg-white p-5 md:p-6 border border-[#DCE3DA] space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-display text-xl font-bold text-[#14281D]">
+                  Delivery Route (From &rarr; To)
+                </h3>
+                <p className="text-xs text-[#4B5B51] mt-1 leading-relaxed">
+                  Enter where your produce or fish is coming <strong>From</strong> (e.g., Makuyu Market, Keumbu Market) and <strong>To</strong> your delivery town (e.g., Murang&apos;a Town, Keroka). Tap GPS on either box to auto-detect your location.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsLocationModalOpen(false)}
+                aria-label="Close route modal"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[#4B5B51] hover:bg-[#F1F5EF]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <LocationRoutePicker
+              origin={pickupLocation || { label: '', source: 'manual' }}
+              destination={userLocation || { label: '', source: 'manual' }}
+              onOriginChange={(next) => {
+                handlePickupLocationChange(next);
+                setPlannedRouteInfo(null);
+              }}
+              onDestinationChange={(next) => {
+                handleUserLocationChange(next);
+                setPlannedRouteInfo(null);
+              }}
+              onRouteComputed={(info) => {
+                setPlannedRouteInfo(info);
+              }}
+              isOnline={isOnline}
+              lowBandwidth={lowBandwidth}
+              quotaExceeded={gmpQuotaExceeded}
+            />
+
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E4EAE2]">
+              {pickupLocation?.label || userLocation?.label ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPickupLocation(null);
+                    setUserLocation(null);
+                    savePickupLocation(null);
+                    saveUserLocation(null);
+                    setPlannedRouteInfo(null);
+                  }}
+                  className="text-xs font-semibold text-[#526058] hover:text-[#B42318]"
+                >
+                  Clear Route
+                </button>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (pickupLocation?.label && userLocation?.label) {
+                    const distNote = plannedRouteInfo
+                      ? ` (${plannedRouteInfo.distanceKm} km)`
+                      : '';
+                    showToast(
+                      `Saved route: ${pickupLocation.label} → ${userLocation.label}${distNote}.`
+                    );
+                  } else if (userLocation?.label) {
+                    showToast(`Destination set to ${userLocation.label}.`);
+                  } else if (pickupLocation?.label) {
+                    showToast(`Pickup market set to ${pickupLocation.label}.`);
+                  }
+                  setIsLocationModalOpen(false);
+                }}
+                className="min-h-[42px] px-5 py-2 rounded-xl bg-[#1B6B3A] text-white text-xs font-semibold hover:bg-[#14532D] transition-colors"
+              >
+                Save Route
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
