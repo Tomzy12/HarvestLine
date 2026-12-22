@@ -562,3 +562,145 @@ export function buildReceiptPdfBlob(input: ReceiptPdfInput): Blob {
   copy.set(bytes);
   return new Blob([copy], { type: 'application/pdf' });
 }
+
+export interface AgreementPdfInput {
+  agreementCode: string;
+  version: string;
+  isBulkBinding: boolean;
+  farmName: string;
+  buyerName: string;
+  orderCode: string;
+  inspectionLabel: string;
+  items: { quantity: number; unit: string; title: string; lineTotalLabel: string }[];
+  totalLabel: string;
+  clauses: { number: string | number; title: string; body: string }[];
+  buyerSigned: boolean;
+  sellerSigned: boolean;
+}
+
+export function buildAgreementPdfBytes(input: AgreementPdfInput): Uint8Array {
+  const pdf = new PdfCanvas();
+  let y = 48;
+
+  pdf.fillRect(MARGIN, y - 14, CONTENT_WIDTH, 56, DARK_GREEN);
+  pdf.text('HarvestLine Trade Agreement', MARGIN + 16, y + 8, 'F2', 16, WHITE);
+  pdf.text(
+    input.isBulkBinding
+      ? 'Bulk Supply Binding Agreement & Return/Reject Terms'
+      : 'Standard Produce Protection & Return/Reject Terms',
+    MARGIN + 16,
+    y + 25,
+    'F1',
+    9.5,
+    WHITE
+  );
+  pdf.text(input.agreementCode, PAGE_WIDTH - MARGIN - 16, y + 8, 'F4', 11, WHITE, 'right');
+  pdf.text(`v${input.version}`, PAGE_WIDTH - MARGIN - 16, y + 24, 'F1', 9, WHITE, 'right');
+
+  y += 62;
+  pdf.roundedRect(MARGIN, y, CONTENT_WIDTH, 72, 6, SURFACE, BORDER, 1);
+  pdf.text('SELLER / SUPPLIER', MARGIN + 14, y + 18, 'F2', 8.5, MUTED);
+  pdf.text('BUYER & DELIVERY POINT', MARGIN + CONTENT_WIDTH / 2 + 8, y + 18, 'F2', 8.5, MUTED);
+
+  const colW = CONTENT_WIDTH / 2 - 22;
+  pdf.text(wrapText(input.farmName, colW, 'F2', 10.5)[0] || input.farmName, MARGIN + 14, y + 34, 'F2', 10.5, DARK_GREEN);
+  pdf.text(wrapText(input.buyerName, colW, 'F2', 10.5)[0] || input.buyerName, MARGIN + CONTENT_WIDTH / 2 + 8, y + 34, 'F2', 10.5, DARK_GREEN);
+  pdf.text(`Order: ${input.orderCode}`, MARGIN + 14, y + 50, 'F1', 9, SUBTLE);
+  pdf.text(`Inspection: ${input.inspectionLabel}`, MARGIN + CONTENT_WIDTH / 2 + 8, y + 50, 'F1', 9, SUBTLE);
+
+  y += 94;
+  pdf.text('Contracted Items & Quantities', MARGIN, y, 'F2', 10, DARK_GREEN);
+  y += 14;
+  pdf.line(MARGIN, y, PAGE_WIDTH - MARGIN, y, BORDER, 1);
+  y += 14;
+
+  for (const item of input.items) {
+    if (y > PAGE_HEIGHT - 80) {
+      pdf.addPage();
+      y = 52;
+    }
+    const itemLines = wrapText(`${item.quantity} ${item.unit}  ${item.title}`, CONTENT_WIDTH - 120, 'F1', 9.5);
+    itemLines.forEach((line, idx) => {
+      pdf.text(line, MARGIN, y + idx * 12, 'F1', 9.5, DARK_GREEN);
+    });
+    pdf.text(item.lineTotalLabel, PAGE_WIDTH - MARGIN, y, 'F4', 9.5, DARK_GREEN, 'right');
+    y += Math.max(16, itemLines.length * 12 + 4);
+  }
+
+  y += 6;
+  pdf.text('TOTAL ORDER VALUE', MARGIN, y, 'F2', 9.5, DARK_GREEN);
+  pdf.text(input.totalLabel, PAGE_WIDTH - MARGIN, y, 'F4', 9.5, DARK_GREEN, 'right');
+
+  y += 28;
+  pdf.text('Terms & Anti-Manipulation Clauses', MARGIN, y, 'F2', 10, DARK_GREEN);
+  y += 16;
+
+  for (const clause of input.clauses) {
+    const bodyLines = wrapText(clause.body, CONTENT_WIDTH, 'F1', 9);
+    const blockH = 13 + bodyLines.length * 12 + 10;
+    if (y + blockH > PAGE_HEIGHT - 50) {
+      pdf.addPage();
+      y = 52;
+    }
+    pdf.text(`${clause.number}. ${clause.title}`, MARGIN, y, 'F2', 9.5, DARK_GREEN);
+    y += 13;
+    for (const line of bodyLines) {
+      pdf.text(line, MARGIN, y, 'F1', 9, SUBTLE);
+      y += 12;
+    }
+    y += 10;
+  }
+
+  y += 12;
+  if (y + 62 > PAGE_HEIGHT - 36) {
+    pdf.addPage();
+    y = 52;
+  }
+  pdf.roundedRect(MARGIN, y, CONTENT_WIDTH, 56, 6, SURFACE, MINT_BORDER, 1);
+  pdf.text(
+    `Buyer Accepted: ${input.buyerSigned ? 'YES (Signed at Checkout)' : 'Pending'}`,
+    MARGIN + 14,
+    y + 22,
+    'F2',
+    9,
+    DARK_GREEN
+  );
+  pdf.text(
+    `Seller Co-Signed: ${input.sellerSigned ? 'YES (Co-signed by Supplier)' : 'Pending Seller Co-Signature'}`,
+    MARGIN + CONTENT_WIDTH / 2 + 8,
+    y + 22,
+    'F2',
+    9,
+    DARK_GREEN
+  );
+  pdf.text(
+    'Withhold your 4-digit Handover PIN if items are wrong, stale, short-weighted, or tampered with.',
+    MARGIN + 14,
+    y + 42,
+    'F1',
+    8.5,
+    MUTED
+  );
+
+  return pdf.toPdfBytes();
+}
+
+export function buildAgreementPdfBlob(input: AgreementPdfInput): Blob {
+  const bytes = buildAgreementPdfBytes(input);
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return new Blob([copy], { type: 'application/pdf' });
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string): void {
+  const safeFilename = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const blobUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.download = safeFilename;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+}

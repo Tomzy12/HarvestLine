@@ -20,6 +20,7 @@ import {
   getInspectionWindowForItems,
   isBulkOrder,
 } from '../utils/tradeAgreement';
+import { buildAgreementPdfBlob, triggerBlobDownload } from '../utils/receiptPdf';
 
 interface TradeAgreementModalProps {
   order: ProduceOrder | null;
@@ -60,146 +61,35 @@ export const TradeAgreementModal: React.FC<TradeAgreementModalProps> = ({
     }
   };
 
-  const handleSavePdf = async () => {
+  const handleSavePdf = () => {
     setDownloadingPdf(true);
     try {
-      const { jsPDF } = await import('jspdf');
-      const doc = new jsPDF({ unit: 'pt', format: 'a4' });
-      const pageWidth = doc.internal.pageSize.getWidth();
-      const margin = 44;
-      const contentWidth = pageWidth - margin * 2;
-      let y = 48;
-
-      doc.setFillColor(20, 40, 29);
-      doc.rect(margin, y - 14, contentWidth, 56, 'F');
-      doc.setTextColor(255, 255, 255);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(16);
-      doc.text('HarvestLine Trade Agreement', margin + 16, y + 8);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9.5);
-      doc.text(
-        tier === 'bulk_binding'
-          ? 'Bulk Supply Binding Agreement & Return/Reject Terms'
-          : 'Standard Produce Protection & Return/Reject Terms',
-        margin + 16,
-        y + 25
-      );
-      doc.setFont('courier', 'bold');
-      doc.setFontSize(11);
-      doc.text(agreementCode, pageWidth - margin - 16, y + 8, { align: 'right' });
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9);
-      doc.text(`v${order.agreementVersion || AGREEMENT_VERSION}`, pageWidth - margin - 16, y + 24, {
-        align: 'right',
+      const pdfBlob = buildAgreementPdfBlob({
+        agreementCode,
+        version: order.agreementVersion || AGREEMENT_VERSION,
+        isBulkBinding: tier === 'bulk_binding',
+        farmName: order.farmName || 'HarvestLine Partner Farm',
+        buyerName: order.buyerName || 'Buyer',
+        orderCode: order.orderCode || 'ORDER',
+        inspectionLabel: windowSpec.label,
+        items: (Array.isArray(order.items) ? order.items : []).map((item) => ({
+          quantity: Number.isFinite(item.quantity) ? item.quantity : 0,
+          unit: item.unit || 'unit',
+          title: item.title || 'Produce item',
+          lineTotalLabel: formatPrice((Number.isFinite(item.quantity) ? item.quantity : 0) * (Number.isFinite(item.unitPrice) ? item.unitPrice : 0)),
+        })),
+        totalLabel: `${formatPrice(order.totalAmount)} (~ ${formatAltPrice(order.totalAmount)})`,
+        clauses: clauses.map((c) => ({
+          number: c.number,
+          title: c.title,
+          body: c.body,
+        })),
+        buyerSigned,
+        sellerSigned,
       });
-
-      y += 62;
-      doc.setDrawColor(220, 227, 218);
-      doc.setFillColor(248, 250, 247);
-      doc.roundedRect(margin, y, contentWidth, 72, 6, 6, 'FD');
-
-      doc.setTextColor(82, 96, 88);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.5);
-      doc.text('SELLER / SUPPLIER', margin + 14, y + 18);
-      doc.text('BUYER & DELIVERY POINT', margin + contentWidth / 2 + 8, y + 18);
-
-      doc.setTextColor(20, 40, 29);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10.5);
-      doc.text(order.farmName, margin + 14, y + 34);
-      doc.text(order.buyerName, margin + contentWidth / 2 + 8, y + 34);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9);
-      doc.setTextColor(75, 91, 81);
-      doc.text(`Order: ${order.orderCode}`, margin + 14, y + 50);
-      doc.text(
-        `Inspection: ${windowSpec.label}`,
-        margin + contentWidth / 2 + 8,
-        y + 50
-      );
-
-      y += 94;
-      doc.setTextColor(20, 40, 29);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
-      doc.text('Contracted Items & Quantities', margin, y);
-      y += 14;
-      doc.setDrawColor(220, 227, 218);
-      doc.line(margin, y, pageWidth - margin, y);
-      y += 14;
-
-      order.items.forEach((item) => {
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(9.5);
-        doc.text(`${item.quantity} ${item.unit}  ${item.title}`, margin, y);
-        doc.setFont('courier', 'bold');
-        doc.text(formatPrice(item.quantity * item.unitPrice), pageWidth - margin, y, {
-          align: 'right',
-        });
-        y += 16;
-      });
-
-      y += 6;
-      doc.setFont('helvetica', 'bold');
-      doc.text('TOTAL ORDER VALUE', margin, y);
-      doc.setFont('courier', 'bold');
-      doc.text(`${formatPrice(order.totalAmount)} (≈ ${formatAltPrice(order.totalAmount)})`, pageWidth - margin, y, {
-        align: 'right',
-      });
-
-      y += 28;
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
-      doc.text('Terms & Anti-Manipulation Clauses', margin, y);
-      y += 16;
-
-      clauses.forEach((c) => {
-        if (y > 720) {
-          doc.addPage();
-          y = 52;
-        }
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9.5);
-        doc.setTextColor(20, 40, 29);
-        doc.text(`${c.number}. ${c.title}`, margin, y);
-        y += 13;
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(9);
-        doc.setTextColor(75, 91, 81);
-        const lines = doc.splitTextToSize(c.body, contentWidth) as string[];
-        doc.text(lines, margin, y);
-        y += lines.length * 12 + 10;
-      });
-
-      y += 12;
-      doc.setDrawColor(200, 214, 202);
-      doc.roundedRect(margin, y, contentWidth, 56, 6, 6, 'S');
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9);
-      doc.setTextColor(20, 40, 29);
-      doc.text(
-        `Buyer Accepted: ${buyerSigned ? 'YES (Signed at Checkout)' : 'Pending'}`,
-        margin + 14,
-        y + 22
-      );
-      doc.text(
-        `Seller Co-Signed: ${sellerSigned ? 'YES (Co-signed by Supplier)' : 'Pending Seller Co-Signature'}`,
-        margin + contentWidth / 2 + 8,
-        y + 22
-      );
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
-      doc.setTextColor(82, 96, 88);
-      doc.text(
-        'Withhold your 4-digit Handover PIN if items are wrong, stale, short-weighted, or tampered with.',
-        margin + 14,
-        y + 42
-      );
-
-      doc.save(`${agreementCode}.pdf`);
+      triggerBlobDownload(pdfBlob, `${agreementCode}.pdf`);
+    } catch (err) {
+      console.error('Agreement PDF generation failed:', err);
     } finally {
       setDownloadingPdf(false);
     }
