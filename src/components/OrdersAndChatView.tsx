@@ -27,12 +27,18 @@ import {
   FileCheck2,
   RotateCcw,
   Warehouse,
+  QrCode,
+  ScanLine,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { findHubById } from '../data/aggregationHubs';
+import { buildHandoverQrPayload } from '../utils/qrPayloads';
 import { DeliveryReceiptModal } from './DeliveryReceiptModal';
 import { OrderTrackingTimeline } from './OrderTrackingTimeline';
 import { TradeAgreementModal } from './TradeAgreementModal';
+import { QrCodeImage } from './QrCodeImage';
+import { QrScannerModal } from './QrScannerModal';
+import { SealedCrateTagsModal } from './SealedCrateTagsModal';
 import { getLocalHandoverPin } from '../utils/handoverCrypto';
 import { VEHICLE_LABEL_MAP } from '../utils/riderMatching';
 import {
@@ -222,6 +228,11 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [receiptOrder, setReceiptOrder] = useState<ProduceOrder | null>(null);
   const [agreementOrder, setAgreementOrder] = useState<ProduceOrder | null>(null);
+  const [crateTagsOrder, setCrateTagsOrder] = useState<ProduceOrder | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerExpectedOrder, setScannerExpectedOrder] = useState<string | undefined>(
+    undefined
+  );
   const [showClaimForm, setShowClaimForm] = useState(false);
   const [claimReason, setClaimReason] = useState<RejectReason>('stale_or_spoiled');
   const [claimResolution, setClaimResolution] =
@@ -505,27 +516,41 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
           </h1>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 bg-[#EDF2EC] rounded-xl self-start">
-          {(
-            [
-              { id: 'all', label: 'All Orders' },
-              { id: 'active', label: 'Active' },
-              { id: 'completed', label: 'Completed' },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilterTab(tab.id)}
-              className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
-                filterTab === tab.id
-                  ? 'bg-white text-[#14281D] shadow-xs'
-                  : 'text-[#4B5B51] hover:text-[#14281D]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            type="button"
+            onClick={() => {
+              setScannerExpectedOrder(undefined);
+              setScannerOpen(true);
+            }}
+            className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#1B6B3A] bg-white text-[#1B6B3A] text-xs font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <ScanLine className="w-4 h-4" />
+            <span>Scan QR Tag</span>
+          </button>
+
+          <div className="inline-flex items-center gap-1 p-1 bg-[#EDF2EC] rounded-xl">
+            {(
+              [
+                { id: 'all', label: 'All Orders' },
+                { id: 'active', label: 'Active' },
+                { id: 'completed', label: 'Completed' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilterTab(tab.id)}
+                className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                  filterTab === tab.id
+                    ? 'bg-white text-[#14281D] shadow-xs'
+                    : 'text-[#4B5B51] hover:text-[#14281D]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -707,20 +732,30 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                   </div>
                 )}
 
-                {/* Buyer-Only 4-Digit Handover PIN Card */}
+                {/* Buyer-Only 4-Digit Handover PIN & Scannable QR Card */}
                 {isBuyer && !isTerminal && buyerHandoverPin && (
-                  <div className="bg-[#EDF5F0] border border-[#C7DEC9] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-0.5 text-xs">
+                  <div className="bg-[#EDF5F0] border border-[#C7DEC9] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1.5 text-xs min-w-0">
                       <p className="font-semibold text-[#14281D] inline-flex items-center gap-1.5">
                         <ShieldCheck className="w-4 h-4 text-[#1B6B3A]" />
-                        <span>Buyer Delivery Handover PIN</span>
+                        <span>Buyer Delivery Handover PIN &amp; QR</span>
                       </p>
                       <p className="text-[#35473D]">
-                        Share this 4-digit code with the rider or farmer ONLY when your groceries arrive safely.
+                        Let the rider or farmer scan this QR code (or share the 4-digit PIN) ONLY when your order arrives safely and passes inspection.
                       </p>
+                      <div className="inline-block font-mono text-xl font-bold tracking-[0.25em] text-[#14281D] bg-white border border-[#C7DEC9] rounded-xl px-4 py-1.5 tabular-nums mt-1">
+                        {buyerHandoverPin}
+                      </div>
                     </div>
-                    <div className="font-mono text-2xl font-bold tracking-[0.25em] text-[#14281D] bg-white border border-[#C7DEC9] rounded-xl px-4 py-2 tabular-nums shrink-0 text-center">
-                      {buyerHandoverPin}
+                    <div className="flex flex-col items-center shrink-0">
+                      <QrCodeImage
+                        value={buildHandoverQrPayload(activeOrder.orderCode, buyerHandoverPin)}
+                        size={104}
+                        alt={`Delivery handover QR for order ${activeOrder.orderCode}`}
+                      />
+                      <span className="mt-1 text-[10px] font-mono text-[#14532D]">
+                        Scan on Delivery
+                      </span>
                     </div>
                   </div>
                 )}
@@ -781,6 +816,14 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                               {coSigningOrder ? 'Signing...' : 'Co-Sign Agreement'}
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => setCrateTagsOrder(activeOrder)}
+                            className="min-h-[38px] px-3 py-1.5 rounded-lg border border-[#C7DEC9] bg-white text-[#14532D] text-xs font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <QrCode className="w-3.5 h-3.5 text-[#1B6B3A]" />
+                            <span>Crate QR Tags</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => setAgreementOrder(activeOrder)}
@@ -985,19 +1028,32 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                           ))}
                         </div>
 
-                        <div className="p-3 rounded-xl bg-[#F8FAF7] border border-[#DCE3DA] flex flex-col sm:flex-row sm:items-center gap-2">
+                        <div className="p-3 rounded-xl bg-[#F8FAF7] border border-[#DCE3DA] flex flex-col sm:flex-row sm:items-center gap-2 flex-wrap">
                           {activeOrder.handoverPinHash && (
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              maxLength={4}
-                              value={handoverPinDraft}
-                              onChange={(e) =>
-                                setHandoverPinDraft(e.target.value.replace(/\D/g, '').slice(0, 4))
-                              }
-                              placeholder="Buyer 4-digit PIN"
-                              className="sm:w-40 min-h-[40px] px-3 py-1.5 font-mono text-sm tracking-widest bg-white border border-[#DCE3DA] rounded-lg text-[#14281D]"
-                            />
+                            <>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                maxLength={4}
+                                value={handoverPinDraft}
+                                onChange={(e) =>
+                                  setHandoverPinDraft(e.target.value.replace(/\D/g, '').slice(0, 4))
+                                }
+                                placeholder="Buyer 4-digit PIN"
+                                className="sm:w-36 min-h-[40px] px-3 py-1.5 font-mono text-sm tracking-widest bg-white border border-[#DCE3DA] rounded-lg text-[#14281D]"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setScannerExpectedOrder(activeOrder.orderCode);
+                                  setScannerOpen(true);
+                                }}
+                                className="min-h-[40px] px-3 py-1.5 rounded-lg border border-[#1B6B3A] bg-white text-[#1B6B3A] text-xs font-semibold hover:bg-[#EDF5F0] inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                              >
+                                <ScanLine className="w-3.5 h-3.5" />
+                                <span>Scan Handover QR</span>
+                              </button>
+                            </>
                           )}
                           <button
                             type="button"
@@ -1523,6 +1579,28 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
         onClose={() => setAgreementOrder(null)}
         onCoSign={onCoSignAgreement}
         onOpenPolicy={onOpenReturnPolicy}
+      />
+
+      <SealedCrateTagsModal
+        isOpen={Boolean(crateTagsOrder)}
+        order={crateTagsOrder}
+        onClose={() => setCrateTagsOrder(null)}
+      />
+
+      <QrScannerModal
+        isOpen={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        expectedOrderCode={scannerExpectedOrder}
+        title={
+          scannerExpectedOrder
+            ? `Scan Handover QR (${scannerExpectedOrder})`
+            : 'Scan HarvestLine QR Tag'
+        }
+        onHandoverVerified={(orderCode, pin) => {
+          if (activeOrder && orderCode === activeOrder.orderCode.toUpperCase()) {
+            setHandoverPinDraft(pin);
+          }
+        }}
       />
     </section>
   );

@@ -10,10 +10,12 @@ import {
   AlertTriangle,
   XCircle,
   Warehouse,
+  QrCode,
 } from 'lucide-react';
 import { getStockState, type ProduceListing } from '../types/marketplace';
 import { findHubById } from '../data/aggregationHubs';
 import { ProduceVisual } from './ProduceVisual';
+import { SealedCrateTagsModal } from './SealedCrateTagsModal';
 import { useCurrency } from '../context/CurrencyContext';
 
 interface ProductDetailModalProps {
@@ -35,10 +37,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 }) => {
   const { formatPrice, formatAltPrice } = useCurrency();
   const [quantity, setQuantity] = useState(listing?.minOrderQty ?? 1);
+  const [showLotQr, setShowLotQr] = useState(false);
 
   useEffect(() => {
     if (listing) {
       setQuantity(listing.minOrderQty);
+      setShowLotQr(false);
     }
   }, [listing?.id]);
 
@@ -61,20 +65,30 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
       <div className="w-full md:max-w-3xl bg-white rounded-t-3xl md:rounded-2xl border border-[#DCE3DA] overflow-hidden max-h-[92vh] flex flex-col">
         <div className="md:hidden w-10 h-1.5 bg-[#CFD8CD] rounded-full mx-auto my-3 shrink-0" />
 
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#E4EAE2] shrink-0">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#E4EAE2] shrink-0 gap-2">
           <div className="text-xs text-[#526058] truncate">
             <span>{listing.category}</span>
             <span aria-hidden="true" className="mx-1.5">·</span>
             <span className="font-mono font-medium text-[#14281D]">SMS {listing.shortcode}</span>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close produce details"
-            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-[#35473D] hover:bg-[#F1F5EF]"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowLotQr(true)}
+              className="min-h-[36px] px-2.5 py-1 rounded-lg border border-[#C7DEC9] bg-[#EDF5F0] text-[#14532D] text-[11px] font-semibold hover:bg-[#DCEBDD] inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <QrCode className="w-3.5 h-3.5 text-[#1B6B3A]" />
+              <span>Lot QR Tag</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close produce details"
+              className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-[#35473D] hover:bg-[#F1F5EF]"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         <div className="overflow-y-auto p-5 md:p-6 grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
@@ -245,6 +259,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
           </div>
         </div>
       </div>
+
+      <SealedCrateTagsModal
+        isOpen={showLotQr}
+        listing={listing}
+        onClose={() => setShowLotQr(false)}
+      />
     </div>
   );
 };

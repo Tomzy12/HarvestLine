@@ -10,6 +10,7 @@ import {
   XCircle,
   Pencil,
   Warehouse,
+  QrCode,
 } from 'lucide-react';
 import {
   BLUEPRINT_LIMITS,
@@ -28,6 +29,7 @@ import {
   getRecommendedHubs,
 } from '../data/aggregationHubs';
 import { LocationPointInput } from './LocationRoutePicker';
+import { SealedCrateTagsModal } from './SealedCrateTagsModal';
 import type { LocationPoint } from '../utils/mapsQuota';
 
 interface SellerDeskViewProps {
@@ -145,6 +147,7 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
   const [landmarkInput, setLandmarkInput] = useState(savedLandmark);
   const [smsConsent, setSmsConsent] = useState(smsOptIn);
   const [contactSaved, setContactSaved] = useState(false);
+  const [qrListing, setQrListing] = useState<ProduceListing | null>(null);
 
   if (!currentUserId) {
     return (
@@ -755,6 +758,15 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
 
                           <button
                             type="button"
+                            onClick={() => setQrListing(item)}
+                            className="min-h-[38px] px-3 py-1 rounded-lg border border-[#C7DEC9] bg-[#EDF5F0] text-xs font-semibold text-[#14532D] hover:bg-[#DCEBDD] inline-flex items-center gap-1"
+                          >
+                            <QrCode className="w-3.5 h-3.5 text-[#1B6B3A]" />
+                            <span>Lot QR</span>
+                          </button>
+
+                          <button
+                            type="button"
                             onClick={() =>
                               void onUpdateListingDetails(item, {
                                 availableQty: item.availableQty,
@@ -856,6 +868,12 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
           </form>
         </div>
       </div>
+
+      <SealedCrateTagsModal
+        isOpen={Boolean(qrListing)}
+        listing={qrListing}
+        onClose={() => setQrListing(null)}
+      />
     </section>
   );
 };

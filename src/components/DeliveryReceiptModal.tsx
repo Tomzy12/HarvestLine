@@ -13,20 +13,16 @@ import type { ProduceOrder } from '../types/marketplace';
 import { BrandLogo } from './BrandLogo';
 import { useCurrency } from '../context/CurrencyContext';
 import { VEHICLE_LABEL_MAP } from '../utils/riderMatching';
+import {
+  buildReceiptCheckCode,
+  buildReceiptQrPayload,
+  generateQrDataUrl,
+} from '../utils/qrPayloads';
+import { QrCodeImage } from './QrCodeImage';
 
 interface DeliveryReceiptModalProps {
   order: ProduceOrder | null;
   onClose: () => void;
-}
-
-function buildReceiptCheckCode(order: ProduceOrder): string {
-  const seed = `${order.orderCode}|${order.totalAmount.toFixed(2)}|${order.farmName}|${order.buyerName}`;
-  let hash = 2166136261;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash ^= seed.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(36).toUpperCase().padStart(7, '0').slice(0, 7);
 }
 
 function formatPaymentStatusLabel(order: ProduceOrder): string {
@@ -60,6 +56,7 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
 
   const receiptNumber = `HL-RCP-${order.orderCode}`;
   const checkCode = buildReceiptCheckCode(order);
+  const receiptQrPayload = buildReceiptQrPayload(order);
   const issuedAt = new Date(order.updatedAtMs || order.createdAtMs || Date.now());
   const formattedDate = issuedAt.toLocaleString(undefined, {
     year: 'numeric',
@@ -324,9 +321,11 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
       }
 
       y = Math.max(y + 36, payY + 14);
+      const qrDataUrl = await generateQrDataUrl(receiptQrPayload, 220);
       doc.setFillColor(237, 245, 240);
       doc.setDrawColor(199, 222, 201);
-      doc.roundedRect(margin, y, contentWidth, 38, 6, 6, 'FD');
+      doc.roundedRect(margin, y, contentWidth, 92, 6, 6, 'FD');
+      doc.addImage(qrDataUrl, 'PNG', margin + 12, y + 10, 72, 72);
       doc.setTextColor(20, 83, 45);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9.5);
@@ -335,9 +334,22 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
           isConfirmedDelivered
             ? 'Delivery Sent Out & Confirmed'
             : 'Delivery Dispatched (In Transit)'
-        } | Generated online via HarvestLine`,
-        margin + 12,
-        y + 23
+        }`,
+        margin + 98,
+        y + 30
+      );
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(53, 71, 61);
+      doc.text(
+        `Scan QR to verify receipt ${receiptNumber} (Check: ${checkCode})`,
+        margin + 98,
+        y + 48
+      );
+      doc.text(
+        `Agreement: AGR-${order.orderCode} | Generated via HarvestLine`,
+        margin + 98,
+        y + 64
       );
 
       doc.save(`${receiptNumber}.pdf`);
@@ -372,7 +384,8 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
     }
   };
 
-  const handleDownloadHtmlReceipt = () => {
+  const handleDownloadHtmlReceipt = async () => {
+    const qrDataUrl = await generateQrDataUrl(receiptQrPayload, 200);
     const itemRows = order.items
       .map(
         (item) => `
@@ -475,10 +488,15 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
         <div style="font-size:11px;color:#526058;margin-top:2px;">≈ ${escapeHtml(formatAltPrice(order.totalAmount))} · Ref: 1 USD = ${rate} KES</div>
       </div>
     </div>
-    <div style="margin-top:18px;padding:12px;background:#F8FAF7;border:1px solid #E4EAE2;border-radius:10px;font-size:12px;color:#35473D;">
-      Fulfillment Status: <strong>${
-        isConfirmedDelivered ? 'Delivered & Confirmed' : 'Sent Out (In Transit)'
-      }</strong> · Generated online via HarvestLine Direct Farm Marketplace.
+    <div style="margin-top:18px;padding:12px;background:#F8FAF7;border:1px solid #E4EAE2;border-radius:10px;font-size:12px;color:#35473D;display:flex;align-items:center;gap:14px;">
+      <img src="${qrDataUrl}" width="84" height="84" alt="Receipt verification QR" style="border-radius:8px;border:1px solid #DCE3DA;background:#FFFFFF;padding:4px;flex-shrink:0;" />
+      <div>
+        <div>Fulfillment Status: <strong>${
+          isConfirmedDelivered ? 'Delivered & Confirmed' : 'Sent Out (In Transit)'
+        }</strong></div>
+        <div style="margin-top:4px;font-family:monospace;font-size:11px;color:#14532D;">Scan QR to verify ${escapeHtml(receiptNumber)} · Check: ${escapeHtml(checkCode)} · AGR-${escapeHtml(order.orderCode)}</div>
+        <div style="margin-top:2px;font-size:11px;color:#526058;">Generated via HarvestLine Direct Farm Marketplace.</div>
+      </div>
     </div>
   </div>
 </body>
@@ -669,6 +687,27 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
             </div>
           </div>
 
+          <div className="flex items-center gap-4 rounded-xl bg-[#F8FAF7] border border-[#DCE3DA] p-3.5">
+            <QrCodeImage
+              value={receiptQrPayload}
+              size={84}
+              alt={`Receipt verification QR for ${receiptNumber}`}
+              className="shrink-0"
+            />
+            <div className="text-xs space-y-0.5 min-w-0">
+              <p className="font-semibold text-[#14281D]">
+                Scannable Receipt Verification QR
+              </p>
+              <p className="text-[#4B5B51] leading-snug">
+                Scan offline to confirm receipt authenticity, total settled, hub dock, and linked agreement{' '}
+                <span className="font-mono font-semibold text-[#14532D]">AGR-{order.orderCode}</span>.
+              </p>
+              <p className="font-mono text-[11px] text-[#526058]">
+                {receiptNumber} · Verify {checkCode}
+              </p>
+            </div>
+          </div>
+
           {actionNotice && (
             <div className="p-3 rounded-xl bg-[#EDF5F0] border border-[#C7DEC9] text-xs text-[#14532D] no-print">
               {actionNotice}
@@ -687,7 +726,7 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={handleDownloadHtmlReceipt}
+              onClick={() => void handleDownloadHtmlReceipt()}
               className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#DCE3DA] bg-white text-xs font-semibold text-[#14281D] hover:bg-[#F8FAF7] inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <Download className="w-4 h-4 text-[#1B6B3A]" />
