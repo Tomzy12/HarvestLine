@@ -17,6 +17,7 @@ import {
   buildReceiptCheckCode,
   buildReceiptQrPayload,
   generateQrDataUrl,
+  generateQrMatrix,
 } from '../utils/qrPayloads';
 import { QrCodeImage } from './QrCodeImage';
 
@@ -41,6 +42,18 @@ function escapeHtml(raw: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function pdfSafeText(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\u2026/g, '...')
+    .replace(/\u00B7/g, ' | ')
+    .replace(/\u2248/g, '~')
+    .replace(/\u00A0/g, ' ')
+    .replace(/[^\x20-\x7E\xA1-\xFF]/g, '');
 }
 
 export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
@@ -118,11 +131,44 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
     setGeneratingPdf(true);
     setActionNotice('');
     try {
-      const { jsPDF } = await import('jspdf');
-      const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+      const jspdfModule = await import('jspdf');
+      const maybeDefault = jspdfModule.default as unknown as
+        | { jsPDF?: typeof jspdfModule.jsPDF }
+        | typeof jspdfModule.jsPDF
+        | undefined;
+      const JsPdfCtor =
+        typeof jspdfModule.jsPDF === 'function'
+          ? jspdfModule.jsPDF
+          : typeof maybeDefault === 'function'
+            ? maybeDefault
+            : maybeDefault?.jsPDF;
+
+      if (typeof JsPdfCtor !== 'function') {
+        throw new Error('PDF engine failed to load');
+      }
+
+      const doc = new JsPdfCtor({ unit: 'pt', format: 'a4' });
       const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
       const margin = 44;
       const contentWidth = pageWidth - margin * 2;
+      const safeOrderCode = pdfSafeText(order.orderCode || 'ORDER');
+      const safeReceiptNumber = pdfSafeText(receiptNumber);
+      const safeCheckCode = pdfSafeText(checkCode);
+      const safeFormattedDate = pdfSafeText(formattedDate);
+      const safeFarmName = pdfSafeText(order.farmName || 'HarvestLine Partner Farm');
+      const safeBuyerName = pdfSafeText(order.buyerName || 'Buyer');
+      const safeDeliveryMode = pdfSafeText(order.deliveryMode || 'Delivery');
+      const safeLandmark = pdfSafeText(order.deliveryLandmark || '-');
+      const vehicleLabel = order.deliveryVehicle
+        ? pdfSafeText(VEHICLE_LABEL_MAP[order.deliveryVehicle] || order.deliveryVehicle)
+        : 'Courier';
+      const items = Array.isArray(order.items) ? order.items : [];
+      const deliveryFee =
+        typeof order.deliveryFee === 'number' && Number.isFinite(order.deliveryFee)
+          ? order.deliveryFee
+          : 0;
+
       let y = 52;
 
       // Header Band
@@ -144,11 +190,11 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
 
       doc.setFont('courier', 'bold');
       doc.setFontSize(11);
-      doc.text(receiptNumber, pageWidth - margin - 16, y + 6, { align: 'right' });
+      doc.text(safeReceiptNumber, pageWidth - margin - 16, y + 6, { align: 'right' });
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
-      doc.text(`Verify: ${checkCode}`, pageWidth - margin - 16, y + 20, { align: 'right' });
-      doc.text(formattedDate, pageWidth - margin - 16, y + 32, { align: 'right' });
+      doc.text(`Verify: ${safeCheckCode}`, pageWidth - margin - 16, y + 20, { align: 'right' });
+      doc.text(safeFormattedDate, pageWidth - margin - 16, y + 32, { align: 'right' });
 
       y += 66;
 
@@ -156,20 +202,25 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
       doc.setDrawColor(220, 227, 218);
       doc.setFillColor(248, 250, 247);
       const deliveryLines = doc.splitTextToSize(
-        `${order.deliveryMode} - ${order.deliveryLandmark}`,
+        `${safeDeliveryMode} - ${safeLandmark}`,
         contentWidth / 2 - 20
       ) as string[];
       const riderLineText =
         order.deliveryVehicle || order.assignedRiderName
-          ? `Rider: ${order.assignedRiderName || 'Assigned'}${
-              order.assignedRiderVehiclePlate ? ` (${order.assignedRiderVehiclePlate})` : ''
-            } - ${order.deliveryVehicle ? VEHICLE_LABEL_MAP[order.deliveryVehicle] : 'Courier'}`
+          ? `Rider: ${pdfSafeText(order.assignedRiderName || 'Assigned')}${
+              order.assignedRiderVehiclePlate
+                ? ` (${pdfSafeText(order.assignedRiderVehiclePlate)})`
+                : ''
+            } - ${vehicleLabel}`
           : '';
       const riderLines = riderLineText
         ? (doc.splitTextToSize(riderLineText, contentWidth / 2 - 20) as string[])
         : [];
       const noteLines = order.deliveryNote
-        ? (doc.splitTextToSize(`Note: ${order.deliveryNote}`, contentWidth / 2 - 20) as string[])
+        ? (doc.splitTextToSize(
+            `Note: ${pdfSafeText(order.deliveryNote)}`,
+            contentWidth / 2 - 20
+          ) as string[])
         : [];
       const metaHeight = Math.max(
         78,
@@ -186,14 +237,14 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
       doc.setTextColor(20, 40, 29);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(11);
-      doc.text(order.farmName, margin + 14, y + 34);
-      doc.text(order.buyerName, margin + contentWidth / 2 + 8, y + 34);
+      doc.text(safeFarmName, margin + 14, y + 34);
+      doc.text(safeBuyerName, margin + contentWidth / 2 + 8, y + 34);
 
       doc.setTextColor(75, 91, 81);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9.5);
       doc.text(
-        `Order: ${order.orderCode} (${order.channel === 'sms' ? 'SMS Gateway' : 'Online Web'})`,
+        `Order: ${safeOrderCode} (${order.channel === 'sms' ? 'SMS Gateway' : 'Online Web'})`,
         margin + 14,
         y + 50
       );
@@ -229,21 +280,25 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
       y += 18;
 
       // Items Rows
-      order.items.forEach((item) => {
-        if (y > 740) {
+      items.forEach((item) => {
+        if (y > pageHeight - 100) {
           doc.addPage();
           y = 52;
         }
-        const titleLines = doc.splitTextToSize(item.title, 255) as string[];
+        const safeTitle = pdfSafeText(item.title || 'Produce item');
+        const safeQty = Number.isFinite(item.quantity) ? item.quantity : 0;
+        const safeUnitPrice = Number.isFinite(item.unitPrice) ? item.unitPrice : 0;
+        const safeUnit = pdfSafeText(item.unit || 'unit');
+        const titleLines = doc.splitTextToSize(safeTitle, 255) as string[];
         doc.setTextColor(20, 40, 29);
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(10);
         doc.text(titleLines, margin, y);
         doc.setFont('courier', 'normal');
-        doc.text(`${item.quantity} ${item.unit}`, margin + 275, y);
-        doc.text(formatPrice(item.unitPrice), margin + 390, y, { align: 'right' });
+        doc.text(`${safeQty} ${safeUnit}`, margin + 275, y);
+        doc.text(pdfSafeText(formatPrice(safeUnitPrice)), margin + 390, y, { align: 'right' });
         doc.setFont('courier', 'bold');
-        doc.text(formatPrice(item.quantity * item.unitPrice), pageWidth - margin, y, {
+        doc.text(pdfSafeText(formatPrice(safeQty * safeUnitPrice)), pageWidth - margin, y, {
           align: 'right',
         });
 
@@ -254,28 +309,32 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
         y += 6;
       });
 
-      if (typeof order.deliveryFee === 'number' && order.deliveryFee > 0) {
+      if (deliveryFee > 0) {
+        if (y > pageHeight - 100) {
+          doc.addPage();
+          y = 52;
+        }
         doc.setTextColor(20, 40, 29);
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(10);
-        doc.text(
-          `Rider Delivery Fee (${order.deliveryVehicle ? VEHICLE_LABEL_MAP[order.deliveryVehicle] : 'Courier'})`,
-          margin,
-          y
-        );
+        doc.text(`Rider Delivery Fee (${vehicleLabel})`, margin, y);
         doc.setFont('courier', 'normal');
         doc.text(
           typeof order.deliveryDistanceKm === 'number' ? `${order.deliveryDistanceKm} km` : '-',
           margin + 275,
           y
         );
-        doc.text(formatPrice(order.deliveryFee), margin + 390, y, { align: 'right' });
+        doc.text(pdfSafeText(formatPrice(deliveryFee)), margin + 390, y, { align: 'right' });
         doc.setFont('courier', 'bold');
-        doc.text(formatPrice(order.deliveryFee), pageWidth - margin, y, { align: 'right' });
+        doc.text(pdfSafeText(formatPrice(deliveryFee)), pageWidth - margin, y, { align: 'right' });
         y += 18;
       }
 
       y += 10;
+      if (y + 150 > pageHeight - 36) {
+        doc.addPage();
+        y = 52;
+      }
       doc.setDrawColor(220, 227, 218);
       doc.line(margin, y, pageWidth - margin, y);
       y += 24;
@@ -284,7 +343,13 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
       doc.setTextColor(20, 40, 29);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(10);
-      doc.text(`Payment Method: ${order.paymentMethod} (${paymentStatusLabel})`, margin, y);
+      doc.text(
+        `Payment Method: ${pdfSafeText(order.paymentMethod || 'Pending')} (${pdfSafeText(
+          paymentStatusLabel
+        )})`,
+        margin,
+        y
+      );
 
       doc.setTextColor(82, 96, 88);
       doc.setFont('helvetica', 'normal');
@@ -293,12 +358,14 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
       doc.setTextColor(20, 40, 29);
       doc.setFont('courier', 'bold');
       doc.setFontSize(16);
-      doc.text(formatPrice(order.totalAmount), pageWidth - margin, y + 14, { align: 'right' });
+      doc.text(pdfSafeText(formatPrice(order.totalAmount)), pageWidth - margin, y + 14, {
+        align: 'right',
+      });
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(82, 96, 88);
       doc.text(
-        `Approx. ${formatAltPrice(order.totalAmount)} (Ref: 1 USD = ${rate} KES)`,
+        `Approx. ${pdfSafeText(formatAltPrice(order.totalAmount))} (Ref: 1 USD = ${rate} KES)`,
         pageWidth - margin,
         y + 27,
         { align: 'right' }
@@ -309,23 +376,70 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
         doc.setTextColor(27, 107, 58);
         doc.setFont('courier', 'bold');
         doc.setFontSize(9.5);
-        doc.text(`Transaction Ref: ${order.paymentReference}`, margin, payY);
+        doc.text(`Transaction Ref: ${pdfSafeText(order.paymentReference)}`, margin, payY);
         payY += 14;
       }
       if (order.payerHint) {
         doc.setTextColor(82, 96, 88);
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(9.5);
-        doc.text(`Payer Phone: ${order.payerHint}`, margin, payY);
+        doc.text(`Payer Phone: ${pdfSafeText(order.payerHint)}`, margin, payY);
         payY += 14;
       }
 
       y = Math.max(y + 36, payY + 14);
-      const qrDataUrl = await generateQrDataUrl(receiptQrPayload, 220);
+      if (y + 96 > pageHeight - 36) {
+        doc.addPage();
+        y = 52;
+      }
+
+      // Vector QR Verification Card (avoids fast-png/PNG decoder errors in jsPDF 4.x)
       doc.setFillColor(237, 245, 240);
       doc.setDrawColor(199, 222, 201);
       doc.roundedRect(margin, y, contentWidth, 92, 6, 6, 'FD');
-      doc.addImage(qrDataUrl, 'PNG', margin + 12, y + 10, 72, 72);
+
+      const qrBoxSize = 72;
+      const qrBoxX = margin + 12;
+      const qrBoxY = y + 10;
+      doc.setFillColor(255, 255, 255);
+      doc.rect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 'F');
+
+      try {
+        const qrMatrix = generateQrMatrix(receiptQrPayload);
+        const quietZone = 2;
+        const totalModules = qrMatrix.size + quietZone * 2;
+        const moduleSize = qrBoxSize / totalModules;
+        doc.setFillColor(20, 40, 29);
+        for (let row = 0; row < qrMatrix.size; row += 1) {
+          let col = 0;
+          while (col < qrMatrix.size) {
+            if (qrMatrix.isDark(row, col)) {
+              const startCol = col;
+              while (col < qrMatrix.size && qrMatrix.isDark(row, col)) {
+                col += 1;
+              }
+              doc.rect(
+                qrBoxX + (startCol + quietZone) * moduleSize,
+                qrBoxY + (row + quietZone) * moduleSize,
+                (col - startCol) * moduleSize + 0.05,
+                moduleSize + 0.05,
+                'F'
+              );
+            } else {
+              col += 1;
+            }
+          }
+        }
+      } catch (qrErr) {
+        console.warn('Could not draw QR matrix on PDF receipt:', qrErr);
+        doc.setTextColor(82, 96, 88);
+        doc.setFont('courier', 'bold');
+        doc.setFontSize(8);
+        doc.text(safeCheckCode, qrBoxX + qrBoxSize / 2, qrBoxY + qrBoxSize / 2 + 2, {
+          align: 'center',
+        });
+      }
+
       doc.setTextColor(20, 83, 45);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9.5);
@@ -342,20 +456,38 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
       doc.setFontSize(8.5);
       doc.setTextColor(53, 71, 61);
       doc.text(
-        `Scan QR to verify receipt ${receiptNumber} (Check: ${checkCode})`,
+        `Scan QR to verify receipt ${safeReceiptNumber} (Check: ${safeCheckCode})`,
         margin + 98,
         y + 48
       );
       doc.text(
-        `Agreement: AGR-${order.orderCode} | Generated via HarvestLine`,
+        `Agreement: AGR-${safeOrderCode} | Generated via HarvestLine`,
         margin + 98,
         y + 64
       );
 
-      doc.save(`${receiptNumber}.pdf`);
-      setActionNotice(`Saved ${receiptNumber}.pdf to your device.`);
-    } catch {
-      setActionNotice('Could not generate PDF file. Try Download HTML or Copy Text Receipt.');
+      const safeFilename = `${safeReceiptNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+      try {
+        const pdfBlob = doc.output('blob');
+        const blobUrl = URL.createObjectURL(pdfBlob);
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.download = safeFilename;
+        link.rel = 'noopener';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+      } catch {
+        doc.save(safeFilename);
+      }
+      setActionNotice(`Saved ${safeFilename} to your device.`);
+    } catch (err) {
+      console.error('Receipt PDF generation failed:', err);
+      const reason = err instanceof Error && err.message ? ` (${err.message})` : '';
+      setActionNotice(
+        `Could not generate PDF file${reason}. Try Download HTML or Copy Text Receipt.`
+      );
     } finally {
       setGeneratingPdf(false);
     }

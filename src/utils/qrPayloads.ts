@@ -206,6 +206,22 @@ export async function generateQrDataUrl(
 }
 
 /**
+ * Returns the raw QR bit matrix so PDFs can draw lossless vector rectangles
+ * directly without relying on PNG encoding/decoding.
+ */
+export function generateQrMatrix(text: string): {
+  size: number;
+  isDark: (row: number, col: number) => boolean;
+} {
+  const qr = QRCode.create(text, { errorCorrectionLevel: 'M' });
+  const { modules } = qr;
+  return {
+    size: modules.size,
+    isDark: (row: number, col: number) => Boolean(modules.get(row, col)),
+  };
+}
+
+/**
  * Generates a crisp printable sticker/label PNG combining the QR code
  * with human-readable title, origin/hub dock, and verification code.
  */
