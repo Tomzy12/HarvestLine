@@ -11,6 +11,7 @@ import {
   Pencil,
   Warehouse,
   QrCode,
+  ExternalLink,
 } from 'lucide-react';
 import {
   BLUEPRINT_LIMITS,
@@ -78,6 +79,7 @@ interface SellerDeskViewProps {
     smsOptIn: boolean;
   }) => Promise<void>;
   onSeedStarterHarvests: () => Promise<void>;
+  onViewListingLive?: (listing?: ProduceListing) => void;
 }
 
 const IMAGE_OPTIONS = [
@@ -107,6 +109,7 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
   onUpdateListingDetails,
   onSaveContactPrefs,
   onSeedStarterHarvests,
+  onViewListingLive,
 }) => {
   const { currency, rate, formatPrice } = useCurrency();
   const [title, setTitle] = useState('');
@@ -130,6 +133,7 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [formMsg, setFormMsg] = useState('');
+  const [formIsError, setFormIsError] = useState(false);
 
   const rankedHubs = getRecommendedHubs(
     district ? [district] : userLocation?.label ? [userLocation.label] : [],
@@ -176,15 +180,18 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormMsg('');
+    setFormIsError(false);
     const price = Number(pricePerUnit);
     const qty = Number(availableQty);
     const minQty = Number(minOrderQty);
 
     if (title.trim().length < 2 || farmName.trim().length < 2 || district.trim().length < 2) {
+      setFormIsError(true);
       setFormMsg('Please enter produce name, farm name, and district.');
       return;
     }
     if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(qty) || qty < 0) {
+      setFormIsError(true);
       setFormMsg('Enter valid positive price and stock quantity.');
       return;
     }
@@ -227,8 +234,10 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
       setDescription('');
       setShortcode('');
       setPickupPointNote('');
-      setFormMsg('Harvest published to live marketplace with stock tracking and SMS shortcode.');
+      setFormIsError(false);
+      setFormMsg('Published live! Your listing now appears at the top of Marketplace, Buy Produce, and your Inventory below.');
     } catch (err) {
+      setFormIsError(true);
       setFormMsg(err instanceof Error ? err.message : 'Unable to publish harvest.');
     } finally {
       setSubmitting(false);
@@ -592,9 +601,25 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
           </div>
 
           {formMsg && (
-            <p className="text-xs font-medium text-[#14532D] bg-[#EDF5F0] border border-[#C7DEC9] rounded-xl px-3.5 py-2.5">
-              {formMsg}
-            </p>
+            <div
+              className={`text-xs font-medium rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 border ${
+                formIsError
+                  ? 'text-[#B42318] bg-[#FEF3F2] border-[#FECDCA]'
+                  : 'text-[#14532D] bg-[#EDF5F0] border-[#C7DEC9]'
+              }`}
+            >
+              <span>{formMsg}</span>
+              {!formIsError && onViewListingLive && (
+                <button
+                  type="button"
+                  onClick={() => onViewListingLive()}
+                  className="min-h-[32px] px-3 py-1 rounded-lg bg-[#1B6B3A] text-white text-[11px] font-semibold hover:bg-[#14532D] inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>View in Marketplace</span>
+                </button>
+              )}
+            </div>
           )}
 
           <button
@@ -764,6 +789,17 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
                             <QrCode className="w-3.5 h-3.5 text-[#1B6B3A]" />
                             <span>Lot QR</span>
                           </button>
+
+                          {item.status === 'active' && onViewListingLive && (
+                            <button
+                              type="button"
+                              onClick={() => onViewListingLive(item)}
+                              className="min-h-[38px] px-3 py-1 rounded-lg border border-[#DCE3DA] bg-white text-xs font-semibold text-[#1B6B3A] hover:bg-[#EDF5F0] inline-flex items-center gap-1"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              <span>View Live</span>
+                            </button>
+                          )}
 
                           <button
                             type="button"

@@ -445,6 +445,7 @@ export default function App() {
             createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
           };
         });
+        items.sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
         setLiveListings(items);
         if (items.length > 0) {
           setCachedListings(items);
@@ -508,6 +509,7 @@ export default function App() {
             createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
           };
         });
+        items.sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
         setMyDbListings(items);
       },
       (error) => {
@@ -781,7 +783,8 @@ export default function App() {
   }, [authReady, user]);
 
   // Effective catalog: live Firestore listings -> cached listings -> starter catalog,
-  // always ensuring Centralized Hub small packs are available for mixed household baskets
+  // merged with the signed-in farmer's active listings so new harvests always show immediately
+  // and sorted newest-first so freshly published items appear at the top.
   const activeCatalog = useMemo<ProduceListing[]>(() => {
     const adjustedStarter = STARTER_LISTINGS.map((item) => ({
       ...item,
@@ -790,23 +793,39 @@ export default function App() {
         item.availableQty - (starterStockAdjustments[item.id] || 0)
       ),
     }));
-    const base =
+    const rawBase =
       liveListings.length > 0
         ? liveListings
         : cachedListings.length > 0
           ? cachedListings
           : adjustedStarter;
 
-    if (base === adjustedStarter) return base;
-    const existingCodes = new Set(base.map((l) => l.shortcode.toUpperCase()));
+    const byId = new Map<string, ProduceListing>();
+    for (const item of rawBase) {
+      byId.set(item.id, item);
+    }
+    for (const mine of myDbListings) {
+      if (mine.status === 'active') {
+        byId.set(mine.id, mine);
+      }
+    }
+    const mergedBase = Array.from(byId.values());
+
+    if (rawBase === adjustedStarter && myDbListings.length === 0) {
+      return mergedBase;
+    }
+
+    const existingCodes = new Set(mergedBase.map((l) => l.shortcode.toUpperCase()));
     const missingHubPacks = adjustedStarter.filter(
       (item) =>
         (item.farmerId === CENTRAL_HUB_ID ||
           item.farmerId === 'starter_farm_kisumu_fish') &&
         !existingCodes.has(item.shortcode.toUpperCase())
     );
-    return [...base, ...missingHubPacks];
-  }, [liveListings, cachedListings, starterStockAdjustments]);
+    return [...mergedBase, ...missingHubPacks].sort(
+      (a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0)
+    );
+  }, [liveListings, myDbListings, cachedListings, starterStockAdjustments]);
 
   // Combined deduplicated orders (Firestore + queued offline)
   const allOrders = useMemo<ProduceOrder[]>(() => {
@@ -1829,21 +1848,33 @@ export default function App() {
   }) => {
     if (!user) return;
     try {
+      const safeFarmerName =
+        payload.farmerName.trim().length >= 2
+          ? payload.farmerName.trim().slice(0, BLUEPRINT_LIMITS.maxNameLength)
+          : 'Local Farmer';
+      const safeHarvestLabel =
+        payload.harvestLabel.trim().length >= 2
+          ? payload.harvestLabel.trim().slice(0, BLUEPRINT_LIMITS.maxHarvestLabelLength)
+          : 'Fresh Harvest';
+      const safeDeliveryModes =
+        payload.deliveryModes.trim().length >= 3
+          ? payload.deliveryModes.trim().slice(0, BLUEPRINT_LIMITS.maxDeliveryModesLength)
+          : 'Farm Pickup';
       await addDoc(collection(db, 'listings'), {
         farmerId: user.uid,
-        farmerName: payload.farmerName,
-        farmName: payload.farmName,
-        district: payload.district,
+        farmerName: safeFarmerName,
+        farmName: payload.farmName.trim().slice(0, BLUEPRINT_LIMITS.maxFarmNameLength),
+        district: payload.district.trim().slice(0, BLUEPRINT_LIMITS.maxDistrictLength),
         shortcode: payload.shortcode,
-        title: payload.title,
-        description: payload.description,
+        title: payload.title.trim().slice(0, BLUEPRINT_LIMITS.maxTitleLength),
+        description: payload.description.trim().slice(0, BLUEPRINT_LIMITS.maxDescriptionLength),
         category: payload.category,
         unit: payload.unit,
         pricePerUnit: payload.pricePerUnit,
         availableQty: payload.availableQty,
         minOrderQty: payload.minOrderQty,
-        harvestLabel: payload.harvestLabel,
-        deliveryModes: payload.deliveryModes,
+        harvestLabel: safeHarvestLabel,
+        deliveryModes: safeDeliveryModes,
         ...(payload.aggregationHubId &&
         BLUEPRINT_LIMITS.idPattern.test(payload.aggregationHubId)
           ? {
@@ -2913,6 +2944,15 @@ export default function App() {
             onUpdateListingDetails={handleUpdateListingDetails}
             onSaveContactPrefs={handleSaveContactPrefs}
             onSeedStarterHarvests={handleSeedStarterHarvests}
+            onViewListingLive={(listing) => {
+              setSelectedCategory('All');
+              setSelectedPackSize('all');
+              setSearchQuery(listing ? listing.title : '');
+              setActiveView('market');
+              if (listing) {
+                setSelectedProduct(listing);
+              }
+            }}
           />
         )}
         {/* VIEW 5: ABOUT, SERVICES, HELP, CONTACT & ASSISTANT */}
