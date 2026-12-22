@@ -1595,11 +1595,15 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
 
       <DeliveryReceiptModal
         order={receiptOrder}
+        isAuthenticated={Boolean(currentUserId)}
+        onRequireSignIn={onSignInRequest}
         onClose={() => setReceiptOrder(null)}
       />
 
       <TradeAgreementModal
         order={agreementOrder}
+        isAuthenticated={Boolean(currentUserId)}
+        onRequireSignIn={onSignInRequest}
         isFarmerView={Boolean(agreementOrder && agreementOrder.farmerId === currentUserId)}
         onClose={() => setAgreementOrder(null)}
         onCoSign={onCoSignAgreement}
@@ -1632,6 +1636,8 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
         <ReturnProductsFormModal
           key={`${returnFormState.order.id}_${returnFormState.claim?.id || 'new'}`}
           open
+          isAuthenticated={Boolean(currentUserId)}
+          onRequireSignIn={onSignInRequest}
           order={returnFormState.order}
           existingClaim={returnFormState.claim}
           canSubmitOnline={Boolean(

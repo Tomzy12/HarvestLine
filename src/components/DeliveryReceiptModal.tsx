@@ -8,6 +8,8 @@ import {
   Truck,
   FileCheck2,
   FileDown,
+  Lock,
+  LogIn,
 } from 'lucide-react';
 import type { ProduceOrder } from '../types/marketplace';
 import { BrandLogo } from './BrandLogo';
@@ -24,6 +26,8 @@ import { QrCodeImage } from './QrCodeImage';
 
 interface DeliveryReceiptModalProps {
   order: ProduceOrder | null;
+  isAuthenticated?: boolean;
+  onRequireSignIn?: () => void;
   onClose: () => void;
 }
 
@@ -47,6 +51,8 @@ function escapeHtml(raw: string): string {
 
 export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
   order,
+  isAuthenticated = false,
+  onRequireSignIn,
   onClose,
 }) => {
   const { formatPrice, formatAltPrice, currency, rate } = useCurrency();
@@ -105,6 +111,10 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
   ].join('\n');
 
   const handleCopyText = async () => {
+    if (!isAuthenticated) {
+      onRequireSignIn?.();
+      return;
+    }
     try {
       await navigator.clipboard.writeText(plainTextReceipt);
       setCopied(true);
@@ -117,6 +127,10 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
   };
 
   const handleDownloadPdf = () => {
+    if (!isAuthenticated) {
+      onRequireSignIn?.();
+      return;
+    }
     setGeneratingPdf(true);
     setActionNotice('');
     try {
@@ -222,6 +236,10 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
   };
 
   const handlePrint = () => {
+    if (!isAuthenticated) {
+      onRequireSignIn?.();
+      return;
+    }
     const inEmbeddedIframe = (() => {
       try {
         return window.self !== window.top;
@@ -245,6 +263,10 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
   };
 
   const handleDownloadHtmlReceipt = async () => {
+    if (!isAuthenticated) {
+      onRequireSignIn?.();
+      return;
+    }
     const qrDataUrl = await generateQrDataUrl(receiptQrPayload, 200);
     const itemRows = order.items
       .map(
@@ -576,39 +598,53 @@ export const DeliveryReceiptModal: React.FC<DeliveryReceiptModalProps> = ({
 
           {/* Receipt Export Actions (hidden on print) */}
           <div className="pt-2 border-t border-[#E4EAE2] flex flex-wrap items-center justify-end gap-2.5 no-print">
-            <button
-              type="button"
-              onClick={() => void handleCopyText()}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#DCE3DA] bg-white text-xs font-semibold text-[#14281D] hover:bg-[#F8FAF7] inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <Copy className="w-4 h-4 text-[#1B6B3A]" />
-              <span>{copied ? 'Copied Text' : 'Copy Text'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleDownloadHtmlReceipt()}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#DCE3DA] bg-white text-xs font-semibold text-[#14281D] hover:bg-[#F8FAF7] inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <Download className="w-4 h-4 text-[#1B6B3A]" />
-              <span>HTML</span>
-            </button>
-            <button
-              type="button"
-              disabled={generatingPdf}
-              onClick={() => void handleDownloadPdf()}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B6B3A] text-white text-xs font-semibold hover:bg-[#14532D] disabled:opacity-60 inline-flex items-center gap-2 whitespace-nowrap"
-            >
-              <FileDown className="w-4 h-4" />
-              <span>{generatingPdf ? 'Building PDF...' : 'Save PDF'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#DCE3DA] bg-white text-xs font-semibold text-[#14281D] hover:bg-[#F8FAF7] inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <Printer className="w-4 h-4 text-[#1B6B3A]" />
-              <span>Print</span>
-            </button>
+            {isAuthenticated ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyText()}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#DCE3DA] bg-white text-xs font-semibold text-[#14281D] hover:bg-[#F8FAF7] inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Copy className="w-4 h-4 text-[#1B6B3A]" />
+                  <span>{copied ? 'Copied Text' : 'Copy Text'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadHtmlReceipt()}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#DCE3DA] bg-white text-xs font-semibold text-[#14281D] hover:bg-[#F8FAF7] inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Download className="w-4 h-4 text-[#1B6B3A]" />
+                  <span>HTML</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={generatingPdf}
+                  onClick={() => void handleDownloadPdf()}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B6B3A] text-white text-xs font-semibold hover:bg-[#14532D] disabled:opacity-60 inline-flex items-center gap-2 whitespace-nowrap"
+                >
+                  <FileDown className="w-4 h-4" />
+                  <span>{generatingPdf ? 'Building PDF...' : 'Save PDF'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrint}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#DCE3DA] bg-white text-xs font-semibold text-[#14281D] hover:bg-[#F8FAF7] inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Printer className="w-4 h-4 text-[#1B6B3A]" />
+                  <span>Print</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={onRequireSignIn}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#14281D] text-white text-xs font-semibold hover:bg-[#1B6B3A] inline-flex items-center gap-2 whitespace-nowrap"
+              >
+                <Lock className="w-4 h-4" />
+                <span>Sign In to Export / Print Receipt</span>
+                <LogIn className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
       </div>

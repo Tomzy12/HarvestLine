@@ -10,6 +10,8 @@ import {
   FileDown,
   FileText,
   RotateCcw,
+  Lock,
+  LogIn,
 } from 'lucide-react';
 import { SITE_CONTACT } from '../config/siteContact';
 import { MOBILE_MONEY_CHANNELS } from '../types/marketplace';
@@ -312,12 +314,16 @@ function buildPlainTextPolicy(kind: LegalPolicyMode): string {
 
 interface LegalPoliciesPanelProps {
   mode: LegalPolicyMode;
+  isAuthenticated?: boolean;
+  onSignInRequest?: () => void;
   onSwitchMode: (mode: LegalPolicyMode) => void;
   onOpenContact: () => void;
 }
 
 export const LegalPoliciesPanel: React.FC<LegalPoliciesPanelProps> = ({
   mode,
+  isAuthenticated = false,
+  onSignInRequest,
   onSwitchMode,
   onOpenContact,
 }) => {
@@ -337,6 +343,10 @@ export const LegalPoliciesPanel: React.FC<LegalPoliciesPanelProps> = ({
   const [showReturnFormModal, setShowReturnFormModal] = useState(false);
 
   const handleDownloadText = () => {
+    if (!isAuthenticated) {
+      onSignInRequest?.();
+      return;
+    }
     const content = buildPlainTextPolicy(mode);
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -354,6 +364,10 @@ export const LegalPoliciesPanel: React.FC<LegalPoliciesPanelProps> = ({
   };
 
   const handleDownloadPolicyPdf = () => {
+    if (!isAuthenticated) {
+      onSignInRequest?.();
+      return;
+    }
     const title = isTerms
       ? 'HarvestLine Terms of Use'
       : isReturns
@@ -382,6 +396,10 @@ export const LegalPoliciesPanel: React.FC<LegalPoliciesPanelProps> = ({
   };
 
   const handleDownloadBlankAgreementPdf = () => {
+    if (!isAuthenticated) {
+      onSignInRequest?.();
+      return;
+    }
     const blob = buildBlankAgreementPdfBlob({
       version: SITE_CONTACT.policyVersion,
       clauses: getAgreementClauses('bulk_binding', 'On arrival (2h fish / 4h fresh / 24h dry)'),
@@ -391,6 +409,10 @@ export const LegalPoliciesPanel: React.FC<LegalPoliciesPanelProps> = ({
   };
 
   const handleDownloadBlankReturnFormPdf = () => {
+    if (!isAuthenticated) {
+      onSignInRequest?.();
+      return;
+    }
     const blob = buildReturnFormPdfBlob({
       isBlank: true,
       reasonOptions: REJECT_REASONS.map((r) => ({ id: r.id, shortLabel: r.shortLabel })),
@@ -446,22 +468,35 @@ export const LegalPoliciesPanel: React.FC<LegalPoliciesPanelProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleDownloadPolicyPdf}
-              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#14281D] text-white text-xs font-semibold hover:bg-[#1B6B3A] inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <FileDown className="w-4 h-4" />
-              <span>Save PDF</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleDownloadText}
-              className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#DCE3DA] bg-[#F8FAF7] text-xs font-semibold text-[#14281D] hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <Download className="w-4 h-4 text-[#1B6B3A]" />
-              <span>Save Text Copy</span>
-            </button>
+            {isAuthenticated ? (
+              <>
+                <button
+                  type="button"
+                  onClick={handleDownloadPolicyPdf}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#14281D] text-white text-xs font-semibold hover:bg-[#1B6B3A] inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <FileDown className="w-4 h-4" />
+                  <span>Save PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadText}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#DCE3DA] bg-[#F8FAF7] text-xs font-semibold text-[#14281D] hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Download className="w-4 h-4 text-[#1B6B3A]" />
+                  <span>Save Text Copy</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={onSignInRequest}
+                className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#DCE3DA] bg-[#F8FAF7] text-xs font-semibold text-[#14281D] hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Lock className="w-4 h-4 text-[#1B6B3A]" />
+                <span>Sign In to Download</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() =>
@@ -495,47 +530,65 @@ export const LegalPoliciesPanel: React.FC<LegalPoliciesPanelProps> = ({
         {isReturns && (
           <div className="bg-[#FEF7EC] border border-[#F5D0A9] rounded-xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="space-y-1">
-              <p className="text-xs font-semibold text-[#7A4100]">
-                Printable Agreement &amp; Return Forms (PDF / Fill Online)
+              <p className="text-xs font-semibold text-[#7A4100] inline-flex items-center gap-1.5">
+                {!isAuthenticated && <Lock className="w-3.5 h-3.5" />}
+                <span>Printable Agreement &amp; Return Forms (Account Holders Only)</span>
               </p>
               <p className="text-xs text-[#526058]">
-                Download blank pen-fill forms for markets and aggregation hubs, or fill out the Return / Reject Products form online and save it as a PDF or print it.
+                {isAuthenticated
+                  ? 'Download blank pen-fill forms for markets and aggregation hubs, or fill out the Return / Reject Products form online and save it as a PDF or print it.'
+                  : 'Sign in with your HarvestLine account to access the fillable Return / Reject Products form, blank printable return PDFs, and downloadable Trade Agreement forms.'}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isAuthenticated ? (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowReturnFormModal(true)}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#7A4100] text-white text-xs font-semibold hover:bg-[#5E3200] inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Fillable Return Form</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadBlankReturnFormPdf}
+                  className="min-h-[42px] px-3 py-2 rounded-xl border border-[#F5D0A9] bg-white text-xs font-semibold text-[#7A4100] hover:bg-[#FCEAD0] inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>Blank Return PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadBlankAgreementPdf}
+                  className="min-h-[42px] px-3 py-2 rounded-xl border border-[#DCE3DA] bg-white text-xs font-semibold text-[#14281D] hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <FileDown className="w-4 h-4 text-[#1B6B3A]" />
+                  <span>Agreement Form PDF</span>
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
-                onClick={() => setShowReturnFormModal(true)}
-                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#7A4100] text-white text-xs font-semibold hover:bg-[#5E3200] inline-flex items-center gap-1.5 whitespace-nowrap"
+                onClick={onSignInRequest}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#14281D] text-white text-xs font-semibold hover:bg-[#1B6B3A] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
-                <RotateCcw className="w-4 h-4" />
-                <span>Fillable Return Form</span>
+                <LogIn className="w-4 h-4" />
+                <span>Sign In to Access Forms &amp; PDFs</span>
               </button>
-              <button
-                type="button"
-                onClick={handleDownloadBlankReturnFormPdf}
-                className="min-h-[42px] px-3 py-2 rounded-xl border border-[#F5D0A9] bg-white text-xs font-semibold text-[#7A4100] hover:bg-[#FCEAD0] inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <FileText className="w-4 h-4" />
-                <span>Blank Return PDF</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadBlankAgreementPdf}
-                className="min-h-[42px] px-3 py-2 rounded-xl border border-[#DCE3DA] bg-white text-xs font-semibold text-[#14281D] hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <FileDown className="w-4 h-4 text-[#1B6B3A]" />
-                <span>Agreement Form PDF</span>
-              </button>
-            </div>
+            )}
           </div>
         )}
       </div>
 
-      <ReturnProductsFormModal
-        open={showReturnFormModal}
-        onClose={() => setShowReturnFormModal(false)}
-      />
+      {isAuthenticated && (
+        <ReturnProductsFormModal
+          open={showReturnFormModal}
+          isAuthenticated
+          onRequireSignIn={onSignInRequest}
+          onClose={() => setShowReturnFormModal(false)}
+        />
+      )}
 
       {/* Main Layout: Contents Sidebar + Policy Clauses */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

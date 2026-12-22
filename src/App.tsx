@@ -42,6 +42,7 @@ import {
   Truck,
   Minus,
   MapPin,
+  TrendingUp,
 } from 'lucide-react';
 import {
   auth,
@@ -114,6 +115,7 @@ import { DeliveryReceiptModal } from './components/DeliveryReceiptModal';
 import { BrandLogo } from './components/BrandLogo';
 import { VarietyBasketsSection } from './components/VarietyBasketsSection';
 import { BuyProduceView } from './components/BuyProduceView';
+import { MarketDataView } from './components/MarketDataView';
 import { SITE_CONTACT } from './config/siteContact';
 import { useCurrency } from './context/CurrencyContext';
 import {
@@ -128,7 +130,7 @@ import {
   type LocationPoint,
 } from './utils/mapsQuota';
 
-type ActiveView = 'market' | 'buy' | 'orders' | 'sms' | 'sell' | 'support';
+type ActiveView = 'market' | 'prices' | 'buy' | 'orders' | 'sms' | 'sell' | 'support';
 
 const STORAGE_KEYS = {
   lowBandwidth: 'harvestline_low_bandwidth_v1',
@@ -2092,6 +2094,7 @@ export default function App() {
             {(
               [
                 { id: 'market', label: 'Market' },
+                { id: 'prices', label: 'Prices' },
                 { id: 'buy', label: 'Buy Produce' },
                 { id: 'orders', label: 'Orders' },
                 { id: 'sms', label: 'SMS Desk' },
@@ -2202,6 +2205,19 @@ export default function App() {
             >
               <Truck className="w-3.5 h-3.5 text-[#1B6B3A]" />
               <span>Track Order</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveView('prices')}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-lg border font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                activeView === 'prices'
+                  ? 'border-[#1B6B3A] bg-[#EDF5F0] text-[#14532D]'
+                  : 'border-[#DCE3DA] bg-white text-[#14281D] hover:bg-[#EDF5F0]'
+              }`}
+            >
+              <TrendingUp className="w-3.5 h-3.5 text-[#1B6B3A]" />
+              <span>Market Prices</span>
             </button>
 
             <button
@@ -2854,6 +2870,28 @@ export default function App() {
           </div>
         )}
 
+        {/* VIEW 1A: MARKET DATA & REGIONAL PRICE BENCHMARKS */}
+        {activeView === 'prices' && (
+          <MarketDataView
+            catalog={activeCatalog}
+            lowBandwidth={lowBandwidth}
+            isAuthenticated={Boolean(user)}
+            onSignInRequest={() => void handleSignIn()}
+            onSelectListing={(listing) => setSelectedProduct(listing)}
+            onOpenMarketplaceFiltered={(term, category) => {
+              setSelectedCategory(category);
+              setSelectedPackSize('all');
+              setSearchQuery(term);
+              setActiveView('market');
+            }}
+            onOpenSmsPrice={(shortcode) => {
+              setSmsPrefill(`PRICE ${shortcode}`);
+              setActiveView('sms');
+            }}
+            onOpenSellDesk={() => setActiveView('sell')}
+          />
+        )}
+
         {/* VIEW 1B: DEDICATED BUY PRODUCE DESK */}
         {activeView === 'buy' && (
           <BuyProduceView
@@ -3029,6 +3067,13 @@ export default function App() {
                 className="hover:text-[#14281D]"
               >
                 SMS Shortcodes
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('prices')}
+                className="hover:text-[#14281D]"
+              >
+                Market Prices
               </button>
               <button
                 type="button"
@@ -3269,6 +3314,8 @@ export default function App() {
 
       <DeliveryReceiptModal
         order={quickReceiptOrder}
+        isAuthenticated={Boolean(user)}
+        onRequireSignIn={() => void handleSignIn()}
         onClose={() => setQuickReceiptOrder(null)}
       />
 

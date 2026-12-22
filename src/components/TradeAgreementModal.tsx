@@ -10,6 +10,8 @@ import {
   AlertTriangle,
   Printer,
   FileText,
+  Lock,
+  LogIn,
 } from 'lucide-react';
 import type { ProduceOrder } from '../types/marketplace';
 import { BrandLogo } from './BrandLogo';
@@ -31,6 +33,8 @@ import { SITE_CONTACT } from '../config/siteContact';
 
 interface TradeAgreementModalProps {
   order: ProduceOrder | null;
+  isAuthenticated?: boolean;
+  onRequireSignIn?: () => void;
   isFarmerView?: boolean;
   onClose: () => void;
   onCoSign?: (order: ProduceOrder) => Promise<void>;
@@ -39,6 +43,8 @@ interface TradeAgreementModalProps {
 
 export const TradeAgreementModal: React.FC<TradeAgreementModalProps> = ({
   order,
+  isAuthenticated = false,
+  onRequireSignIn,
   isFarmerView = false,
   onClose,
   onCoSign,
@@ -59,6 +65,10 @@ export const TradeAgreementModal: React.FC<TradeAgreementModalProps> = ({
   const sellerSigned = Boolean(order.sellerAgreementAccepted);
 
   const handleCopy = async () => {
+    if (!isAuthenticated) {
+      onRequireSignIn?.();
+      return;
+    }
     try {
       await navigator.clipboard.writeText(buildAgreementPlainText(order, formatPrice));
       setCopied(true);
@@ -69,6 +79,10 @@ export const TradeAgreementModal: React.FC<TradeAgreementModalProps> = ({
   };
 
   const handleSavePdf = () => {
+    if (!isAuthenticated) {
+      onRequireSignIn?.();
+      return;
+    }
     setDownloadingPdf(true);
     try {
       const pdfBlob = buildAgreementPdfBlob({
@@ -103,6 +117,10 @@ export const TradeAgreementModal: React.FC<TradeAgreementModalProps> = ({
   };
 
   const handleSaveBlankFormPdf = () => {
+    if (!isAuthenticated) {
+      onRequireSignIn?.();
+      return;
+    }
     try {
       const blob = buildBlankAgreementPdfBlob({
         version: order.agreementVersion || AGREEMENT_VERSION,
@@ -113,6 +131,14 @@ export const TradeAgreementModal: React.FC<TradeAgreementModalProps> = ({
     } catch (err) {
       console.error('Blank agreement PDF generation failed:', err);
     }
+  };
+
+  const handlePrint = () => {
+    if (!isAuthenticated) {
+      onRequireSignIn?.();
+      return;
+    }
+    window.print();
   };
 
   return (
@@ -258,43 +284,57 @@ export const TradeAgreementModal: React.FC<TradeAgreementModalProps> = ({
 
         <div className="border-t border-[#E4EAE2] bg-[#F8FAF7] px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 no-print">
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={downloadingPdf}
-              onClick={handleSavePdf}
-              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#14281D] text-white text-xs font-semibold hover:bg-[#1B6B3A] inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <FileDown className="w-4 h-4" />
-              <span>{downloadingPdf ? 'Saving...' : 'Save PDF'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleSaveBlankFormPdf}
-              className="min-h-[42px] px-3 py-2 rounded-xl border border-[#DCE3DA] bg-white text-[#14281D] text-xs font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <FileText className="w-4 h-4 text-[#1B6B3A]" />
-              <span>Blank Form PDF</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="min-h-[42px] px-3 py-2 rounded-xl border border-[#DCE3DA] bg-white text-[#14281D] text-xs font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <Printer className="w-4 h-4 text-[#1B6B3A]" />
-              <span>Print</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleCopy()}
-              className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#DCE3DA] bg-white text-[#14281D] text-xs font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              {copied ? (
-                <CheckCircle2 className="w-4 h-4 text-[#1B6B3A]" />
-              ) : (
-                <Copy className="w-4 h-4 text-[#1B6B3A]" />
-              )}
-              <span>{copied ? 'Copied' : 'Copy Text'}</span>
-            </button>
+            {isAuthenticated ? (
+              <>
+                <button
+                  type="button"
+                  disabled={downloadingPdf}
+                  onClick={handleSavePdf}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#14281D] text-white text-xs font-semibold hover:bg-[#1B6B3A] inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <FileDown className="w-4 h-4" />
+                  <span>{downloadingPdf ? 'Saving...' : 'Save PDF'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveBlankFormPdf}
+                  className="min-h-[42px] px-3 py-2 rounded-xl border border-[#DCE3DA] bg-white text-[#14281D] text-xs font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <FileText className="w-4 h-4 text-[#1B6B3A]" />
+                  <span>Blank Form PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrint}
+                  className="min-h-[42px] px-3 py-2 rounded-xl border border-[#DCE3DA] bg-white text-[#14281D] text-xs font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Printer className="w-4 h-4 text-[#1B6B3A]" />
+                  <span>Print</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopy()}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#DCE3DA] bg-white text-[#14281D] text-xs font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  {copied ? (
+                    <CheckCircle2 className="w-4 h-4 text-[#1B6B3A]" />
+                  ) : (
+                    <Copy className="w-4 h-4 text-[#1B6B3A]" />
+                  )}
+                  <span>{copied ? 'Copied' : 'Copy Text'}</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={onRequireSignIn}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#14281D] text-white text-xs font-semibold hover:bg-[#1B6B3A] inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Lock className="w-4 h-4" />
+                <span>Sign In to Download / Print</span>
+                <LogIn className="w-3.5 h-3.5" />
+              </button>
+            )}
             {onOpenPolicy && (
               <button
                 type="button"

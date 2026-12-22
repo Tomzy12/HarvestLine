@@ -9,6 +9,8 @@ import {
   FileText,
   CheckSquare,
   Square,
+  Lock,
+  LogIn,
 } from 'lucide-react';
 import type {
   ClaimResolution,
@@ -40,6 +42,8 @@ export const RETURN_INSPECTION_CHECKLIST = [
 
 export interface ReturnProductsFormModalProps {
   open: boolean;
+  isAuthenticated?: boolean;
+  onRequireSignIn?: () => void;
   order?: ProduceOrder | null;
   existingClaim?: OrderReturnClaim | null;
   canSubmitOnline?: boolean;
@@ -63,6 +67,8 @@ function todayFormatted(): string {
 
 export const ReturnProductsFormModal: React.FC<ReturnProductsFormModalProps> = ({
   open,
+  isAuthenticated = false,
+  onRequireSignIn,
   order = null,
   existingClaim = null,
   canSubmitOnline = false,
@@ -194,6 +200,10 @@ export const ReturnProductsFormModal: React.FC<ReturnProductsFormModalProps> = (
   });
 
   const handleDownloadPdf = (isBlank: boolean) => {
+    if (!isAuthenticated) {
+      onRequireSignIn?.();
+      return;
+    }
     setNotice('');
     setIsErrorNotice(false);
     try {
@@ -212,6 +222,10 @@ export const ReturnProductsFormModal: React.FC<ReturnProductsFormModalProps> = (
   };
 
   const handlePrint = () => {
+    if (!isAuthenticated) {
+      onRequireSignIn?.();
+      return;
+    }
     try {
       window.print();
       setIsErrorNotice(false);
@@ -224,6 +238,10 @@ export const ReturnProductsFormModal: React.FC<ReturnProductsFormModalProps> = (
 
   const handleSubmitOnline = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAuthenticated) {
+      onRequireSignIn?.();
+      return;
+    }
     if (!order || !onSubmitOnline || isReadOnlyClaim) return;
     if (description.trim().length < 5) {
       setIsErrorNotice(true);
@@ -279,6 +297,48 @@ export const ReturnProductsFormModal: React.FC<ReturnProductsFormModalProps> = (
     setNotice('');
     setIsErrorNotice(false);
   };
+
+  if (!isAuthenticated) {
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#14281D]/60 backdrop-blur-xs"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Sign in required for return form"
+      >
+        <div className="bg-white border border-[#DCE3DA] rounded-2xl max-w-md w-full p-6 space-y-4 text-center">
+          <div className="w-11 h-11 rounded-full bg-[#FEF7EC] border border-[#F5D0A9] text-[#7A4100] flex items-center justify-center mx-auto">
+            <Lock className="w-5 h-5" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="font-display text-lg font-bold text-[#14281D]">
+              Account Required
+            </h2>
+            <p className="text-xs text-[#526058] leading-relaxed">
+              The fillable Return / Reject Products form and downloadable PDF copies are available to signed-in HarvestLine account holders only.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[42px] px-4 py-2 rounded-xl border border-[#DCE3DA] bg-white text-xs font-semibold text-[#14281D] hover:bg-[#F8FAF7]"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              onClick={() => onRequireSignIn?.()}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1B6B3A] text-white text-xs font-semibold hover:bg-[#14532D] inline-flex items-center gap-1.5"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>Sign In</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

@@ -671,6 +671,8 @@ export const InfoAndSupportView: React.FC<InfoAndSupportViewProps> = ({
       {(activeTab === 'returns' || activeTab === 'terms' || activeTab === 'privacy') && (
         <LegalPoliciesPanel
           mode={activeTab}
+          isAuthenticated={Boolean(currentUserId)}
+          onSignInRequest={onSignInRequest}
           onSwitchMode={(nextMode) => setActiveTab(nextMode)}
           onOpenContact={() => setActiveTab('contact')}
         />
