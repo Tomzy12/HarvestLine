@@ -39,6 +39,7 @@ import { TradeAgreementModal } from './TradeAgreementModal';
 import { QrCodeImage } from './QrCodeImage';
 import { QrScannerModal } from './QrScannerModal';
 import { SealedCrateTagsModal } from './SealedCrateTagsModal';
+import { ReturnProductsFormModal } from './ReturnProductsFormModal';
 import { getLocalHandoverPin } from '../utils/handoverCrypto';
 import { VEHICLE_LABEL_MAP } from '../utils/riderMatching';
 import {
@@ -229,6 +230,10 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
   const [receiptOrder, setReceiptOrder] = useState<ProduceOrder | null>(null);
   const [agreementOrder, setAgreementOrder] = useState<ProduceOrder | null>(null);
   const [crateTagsOrder, setCrateTagsOrder] = useState<ProduceOrder | null>(null);
+  const [returnFormState, setReturnFormState] = useState<{
+    order: ProduceOrder;
+    claim: OrderReturnClaim | null;
+  } | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerExpectedOrder, setScannerExpectedOrder] = useState<string | undefined>(
     undefined
@@ -1193,7 +1198,16 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                             Return, Reject &amp; Quality Claims ({claims.length})
                           </span>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReturnFormState({ order: activeOrder, claim: null })
+                            }
+                            className="min-h-[36px] px-3 py-1 rounded-lg border border-[#DCE3DA] bg-white text-[#14281D] text-xs font-semibold hover:bg-[#EDF5F0] whitespace-nowrap"
+                          >
+                            Fillable Form / PDF
+                          </button>
                           {onOpenReturnPolicy && (
                             <button
                               type="button"
@@ -1379,9 +1393,20 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                                   <span className="font-semibold text-[#14281D]">
                                     {REJECT_REASON_MAP[claim.reason] || claim.reason}
                                   </span>
-                                  <span className={`font-semibold uppercase ${badgeColor}`}>
-                                    {claim.status.replace('_', ' ')}
-                                  </span>
+                                  <div className="flex items-center gap-2.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setReturnFormState({ order: activeOrder, claim })
+                                      }
+                                      className="text-[11px] font-semibold text-[#1B6B3A] hover:underline whitespace-nowrap"
+                                    >
+                                      PDF / Print Form
+                                    </button>
+                                    <span className={`font-semibold uppercase ${badgeColor}`}>
+                                      {claim.status.replace('_', ' ')}
+                                    </span>
+                                  </div>
                                 </div>
                                 <p className="text-[#4B5B51]">
                                   Item: <strong>{claim.affectedItemTitle}</strong> (Qty:{' '}
@@ -1602,6 +1627,23 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
           }
         }}
       />
+
+      {returnFormState && (
+        <ReturnProductsFormModal
+          key={`${returnFormState.order.id}_${returnFormState.claim?.id || 'new'}`}
+          open
+          order={returnFormState.order}
+          existingClaim={returnFormState.claim}
+          canSubmitOnline={Boolean(
+            returnFormState.order.buyerId === currentUserId &&
+              isOnline &&
+              onSubmitReturnClaim &&
+              !returnFormState.claim
+          )}
+          onSubmitOnline={onSubmitReturnClaim}
+          onClose={() => setReturnFormState(null)}
+        />
+      )}
     </section>
   );
 };

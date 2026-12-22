@@ -213,6 +213,36 @@ class PdfCanvas {
     );
   }
 
+  strokeRect(
+    x: number,
+    topY: number,
+    w: number,
+    h: number,
+    color: RgbColor,
+    lineWidth = 0.85,
+    fill?: RgbColor
+  ): void {
+    if (fill) {
+      this.ops.push(
+        `q ${fmtNum(lineWidth)} w ${rgbFill(fill)} ${rgbStroke(color)} ${fmtNum(x)} ${fmtNum(this.y(topY + h))} ${fmtNum(w)} ${fmtNum(h)} re B Q`
+      );
+    } else {
+      this.ops.push(
+        `q ${fmtNum(lineWidth)} w ${rgbStroke(color)} ${fmtNum(x)} ${fmtNum(this.y(topY + h))} ${fmtNum(w)} ${fmtNum(h)} re S Q`
+      );
+    }
+  }
+
+  checkbox(x: number, topY: number, size: number, checked: boolean, accent: RgbColor = BRAND_GREEN): void {
+    if (checked) {
+      this.strokeRect(x, topY, size, size, accent, 1, accent);
+      this.line(x + size * 0.2, topY + size * 0.52, x + size * 0.42, topY + size * 0.76, WHITE, 1.35);
+      this.line(x + size * 0.42, topY + size * 0.76, x + size * 0.82, topY + size * 0.24, WHITE, 1.35);
+    } else {
+      this.strokeRect(x, topY, size, size, BORDER, 1, WHITE);
+    }
+  }
+
   text(
     rawText: string,
     x: number,
@@ -703,4 +733,469 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   link.click();
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+}
+
+const AMBER_DARK: RgbColor = [122, 65, 0];
+const AMBER_BG: RgbColor = [254, 247, 236];
+const AMBER_BORDER: RgbColor = [245, 208, 169];
+
+export interface BlankAgreementPdfInput {
+  version: string;
+  clauses: { number: string | number; title: string; body: string }[];
+  supportPhone?: string;
+}
+
+export function buildBlankAgreementPdfBytes(input: BlankAgreementPdfInput): Uint8Array {
+  const pdf = new PdfCanvas();
+  let y = 44;
+
+  pdf.fillRect(MARGIN, y - 12, CONTENT_WIDTH, 54, DARK_GREEN);
+  pdf.text('HarvestLine Seller-Buyer Trade Agreement', MARGIN + 16, y + 10, 'F2', 15, WHITE);
+  pdf.text(
+    'Printable Bulk & Standard Supply Agreement Form (Fill & Sign)',
+    MARGIN + 16,
+    y + 27,
+    'F1',
+    9,
+    WHITE
+  );
+  pdf.text(`v${input.version}`, PAGE_WIDTH - MARGIN - 16, y + 10, 'F4', 10, WHITE, 'right');
+  pdf.text('BLANK FORM', PAGE_WIDTH - MARGIN - 16, y + 26, 'F2', 8.5, WHITE, 'right');
+
+  y += 58;
+  const colW = (CONTENT_WIDTH - 14) / 2;
+  const drawFieldBox = (label: string, x: number, topY: number, w: number, h = 28) => {
+    pdf.text(label, x, topY, 'F2', 7.5, MUTED);
+    pdf.strokeRect(x, topY + 4, w, h, BORDER, 0.85, SURFACE);
+  };
+
+  drawFieldBox('AGREEMENT / ORDER CODE', MARGIN, y, colW, 24);
+  drawFieldBox('DATE (DD / MM / YYYY)', MARGIN + colW + 14, y, colW, 24);
+  y += 38;
+  drawFieldBox('SELLER / FARM / COOPERATIVE NAME', MARGIN, y, colW, 24);
+  drawFieldBox('BUYER / BUSINESS NAME', MARGIN + colW + 14, y, colW, 24);
+  y += 38;
+  drawFieldBox('SELLER PHONE & ORIGIN HUB / TOWN', MARGIN, y, colW, 24);
+  drawFieldBox('BUYER PHONE & DROP-OFF DESTINATION', MARGIN + colW + 14, y, colW, 24);
+  y += 38;
+  drawFieldBox('RIDER NAME / VEHICLE & PLATE NO.', MARGIN, y, colW, 24);
+  pdf.text('AGREEMENT TIER & INSPECTION WINDOW', MARGIN + colW + 14, y, 'F2', 7.5, MUTED);
+  pdf.checkbox(MARGIN + colW + 14, y + 9, 10, false);
+  pdf.text('Bulk Supply (Co-Sign)', MARGIN + colW + 28, y + 18, 'F1', 8.5, DARK_GREEN);
+  pdf.checkbox(MARGIN + colW + 128, y + 9, 10, false);
+  pdf.text('Standard Order', MARGIN + colW + 142, y + 18, 'F1', 8.5, DARK_GREEN);
+
+  y += 44;
+  pdf.text('CONTRACTED PRODUCE / FISH ITEMS', MARGIN, y, 'F2', 9, DARK_GREEN);
+  y += 6;
+  const cols = [
+    { label: 'Produce / Species & Grade', x: MARGIN, w: 222 },
+    { label: 'Qty & Unit', x: MARGIN + 222, w: 78 },
+    { label: 'Unit Price', x: MARGIN + 300, w: 82 },
+    { label: 'Seal / Crate Tag', x: MARGIN + 382, w: 63 },
+    { label: 'Line Total', x: MARGIN + 445, w: CONTENT_WIDTH - 445 },
+  ];
+  pdf.fillRect(MARGIN, y, CONTENT_WIDTH, 18, MINT_BG);
+  for (const col of cols) {
+    pdf.strokeRect(col.x, y, col.w, 18, BORDER, 0.75);
+    pdf.text(col.label, col.x + 5, y + 12, 'F2', 7.5, DEEP_GREEN);
+  }
+  y += 18;
+  for (let row = 0; row < 5; row += 1) {
+    for (const col of cols) {
+      pdf.strokeRect(col.x, y, col.w, 22, BORDER, 0.75, WHITE);
+    }
+    y += 22;
+  }
+  pdf.strokeRect(MARGIN, y, 445, 20, BORDER, 0.75, SURFACE);
+  pdf.text('TOTAL AGREED ORDER VALUE (KES / USD)', MARGIN + 437, y + 13, 'F2', 8.5, DARK_GREEN, 'right');
+  pdf.strokeRect(MARGIN + 445, y, CONTENT_WIDTH - 445, 20, BORDER, 0.75, WHITE);
+
+  y += 34;
+  pdf.text('AGREEMENT TERMS & ANTI-MANIPULATION CLAUSES', MARGIN, y, 'F2', 9.5, DARK_GREEN);
+  y += 14;
+  for (const clause of input.clauses) {
+    const bodyLines = wrapText(clause.body, CONTENT_WIDTH, 'F1', 8.5);
+    const needed = 12 + bodyLines.length * 11 + 8;
+    if (y + needed > PAGE_HEIGHT - 120) {
+      pdf.addPage();
+      y = 48;
+    }
+    pdf.text(`${clause.number}. ${clause.title}`, MARGIN, y, 'F2', 9, DARK_GREEN);
+    y += 11;
+    for (const line of bodyLines) {
+      pdf.text(line, MARGIN, y, 'F1', 8.5, SUBTLE);
+      y += 10.5;
+    }
+    y += 7;
+  }
+
+  if (y + 115 > PAGE_HEIGHT - 30) {
+    pdf.addPage();
+    y = 48;
+  }
+  y += 6;
+  pdf.roundedRect(MARGIN, y, CONTENT_WIDTH, 100, 6, SURFACE, MINT_BORDER, 1);
+  pdf.text('SIGNATURES & HANDOVER ACKNOWLEDGEMENT', MARGIN + 14, y + 16, 'F2', 8.5, DEEP_GREEN);
+  const sigW = (CONTENT_WIDTH - 56) / 3;
+  const labels = ['BUYER SIGNATURE / NAME & DATE', 'SELLER SIGNATURE / NAME & DATE', 'RIDER / HUB WITNESS & DATE'];
+  labels.forEach((lbl, idx) => {
+    const sx = MARGIN + 14 + idx * (sigW + 14);
+    pdf.line(sx, y + 66, sx + sigW, y + 66, MUTED, 0.8);
+    pdf.text(lbl, sx, y + 78, 'F2', 6.8, MUTED);
+    pdf.text('Date: ____ / ____ / 20____', sx, y + 90, 'F1', 7.2, SUBTLE);
+  });
+
+  if (input.supportPhone) {
+    pdf.text(
+      `HarvestLine Support & Offline SMS Desk: ${input.supportPhone} | Template v${input.version}`,
+      MARGIN,
+      y + 114,
+      'F1',
+      7.8,
+      MUTED
+    );
+  }
+
+  return pdf.toPdfBytes();
+}
+
+export function buildBlankAgreementPdfBlob(input: BlankAgreementPdfInput): Blob {
+  const bytes = buildBlankAgreementPdfBytes(input);
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return new Blob([copy], { type: 'application/pdf' });
+}
+
+export interface ReturnFormPdfInput {
+  isBlank?: boolean;
+  formRef?: string;
+  claimDate?: string;
+  orderCode?: string;
+  agreementCode?: string;
+  farmName?: string;
+  buyerName?: string;
+  buyerPhone?: string;
+  deliveryPoint?: string;
+  riderInfo?: string;
+  affectedItemTitle?: string;
+  orderedQtyLabel?: string;
+  affectedQtyLabel?: string;
+  inspectionWindowLabel?: string;
+  selectedReasonId?: string;
+  reasonOptions: { id: string; shortLabel: string }[];
+  selectedResolutionId?: string;
+  resolutionOptions: { id: string; label: string }[];
+  checklist: { key: string; label: string; checked: boolean }[];
+  description?: string;
+  evidenceNote?: string;
+  buyerSignatureName?: string;
+  buyerSignedDate?: string;
+  sellerResponse?: string;
+  claimStatusLabel?: string;
+  supportPhone?: string;
+}
+
+export function buildReturnFormPdfBytes(input: ReturnFormPdfInput): Uint8Array {
+  const pdf = new PdfCanvas();
+  const isBlank = Boolean(input.isBlank);
+  let y = 42;
+
+  // Header band
+  pdf.fillRect(MARGIN, y - 12, CONTENT_WIDTH, 56, AMBER_DARK);
+  pdf.text('HarvestLine Return / Reject Products Form', MARGIN + 16, y + 10, 'F2', 15, WHITE);
+  pdf.text(
+    isBlank
+      ? 'Printable Claim & Quality Inspection Form (Complete by Pen or Online)'
+      : 'Completed Product Return / Reject Claim Record',
+    MARGIN + 16,
+    y + 27,
+    'F1',
+    9,
+    WHITE
+  );
+  pdf.text(input.formRef || 'HL-RET-FORM', PAGE_WIDTH - MARGIN - 16, y + 10, 'F4', 10, WHITE, 'right');
+  pdf.text(
+    input.claimDate || 'Date: ____/____/20____',
+    PAGE_WIDTH - MARGIN - 16,
+    y + 26,
+    'F1',
+    8.5,
+    WHITE,
+    'right'
+  );
+
+  y += 58;
+  pdf.roundedRect(MARGIN, y, CONTENT_WIDTH, 26, 4, AMBER_BG, AMBER_BORDER, 0.85);
+  pdf.text(
+    'IMPORTANT: Withhold your 4-digit Handover PIN until wrong, stale, short-weighted, or tampered produce is inspected and logged.',
+    MARGIN + 10,
+    y + 16,
+    'F2',
+    7.8,
+    AMBER_DARK
+  );
+
+  y += 38;
+  const colW = (CONTENT_WIDTH - 12) / 2;
+  const drawValueBox = (label: string, value: string | undefined, x: number, topY: number, w: number, h = 23) => {
+    pdf.text(label, x, topY, 'F2', 7.3, MUTED);
+    pdf.strokeRect(x, topY + 4, w, h, BORDER, 0.85, isBlank || !value ? WHITE : SURFACE);
+    if (!isBlank && value) {
+      const clipped = wrapText(value, w - 12, 'F1', 9)[0] || '';
+      pdf.text(clipped, x + 6, topY + 18, 'F1', 9, DARK_GREEN);
+    }
+  };
+
+  // Section 1: Order & Parties
+  pdf.text('1. ORDER, PARTIES & DELIVERY DETAILS', MARGIN, y, 'F2', 9, DARK_GREEN);
+  y += 10;
+  drawValueBox('ORDER CODE', input.orderCode, MARGIN, y, colW / 2 - 4);
+  drawValueBox('AGREEMENT REF', input.agreementCode, MARGIN + colW / 2 + 4, y, colW / 2 - 4);
+  drawValueBox('INSPECTION WINDOW', input.inspectionWindowLabel, MARGIN + colW + 12, y, colW);
+  y += 34;
+  drawValueBox('SELLER / FARM / COOPERATIVE', input.farmName, MARGIN, y, colW);
+  drawValueBox('BUYER NAME', input.buyerName, MARGIN + colW + 12, y, colW);
+  y += 34;
+  drawValueBox('BUYER PHONE / CONTACT', input.buyerPhone, MARGIN, y, colW);
+  drawValueBox('RIDER NAME / VEHICLE PLATE', input.riderInfo, MARGIN + colW + 12, y, colW);
+  y += 34;
+  drawValueBox('DELIVERY POINT / AGGREGATION HUB', input.deliveryPoint, MARGIN, y, CONTENT_WIDTH);
+
+  // Section 2: Affected Item
+  y += 42;
+  pdf.text('2. AFFECTED PRODUCE / FISH ITEM', MARGIN, y, 'F2', 9, DARK_GREEN);
+  y += 10;
+  drawValueBox('ITEM / VARIETY / GRADE', input.affectedItemTitle, MARGIN, y, CONTENT_WIDTH * 0.56);
+  drawValueBox('ORDERED QTY', input.orderedQtyLabel, MARGIN + CONTENT_WIDTH * 0.56 + 10, y, CONTENT_WIDTH * 0.2);
+  drawValueBox('REJECTED / RETURN QTY', input.affectedQtyLabel, MARGIN + CONTENT_WIDTH * 0.76 + 20, y, CONTENT_WIDTH * 0.24 - 20);
+
+  // Section 3: Reason Checkboxes
+  y += 42;
+  pdf.text('3. PRIMARY REASON FOR RETURN OR REJECTION (TICK ONE)', MARGIN, y, 'F2', 9, DARK_GREEN);
+  y += 12;
+  const rColW = CONTENT_WIDTH / 3;
+  input.reasonOptions.forEach((opt, idx) => {
+    const col = idx % 3;
+    const row = Math.floor(idx / 3);
+    const rx = MARGIN + col * rColW;
+    const ry = y + row * 18;
+    const checked = !isBlank && input.selectedReasonId === opt.id;
+    pdf.checkbox(rx, ry, 10, checked, AMBER_DARK);
+    pdf.text(opt.shortLabel, rx + 15, ry + 8.5, checked ? 'F2' : 'F1', 8.5, DARK_GREEN);
+  });
+  y += Math.ceil(input.reasonOptions.length / 3) * 18 + 10;
+
+  // Section 4: Inspection Checklist
+  pdf.text('4. CONDITION & ANTI-MANIPULATION CHECKLIST (TICK ALL OBSERVED)', MARGIN, y, 'F2', 9, DARK_GREEN);
+  y += 12;
+  const cColW = CONTENT_WIDTH / 2;
+  input.checklist.forEach((chk, idx) => {
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const cx = MARGIN + col * cColW;
+    const cy = y + row * 17;
+    pdf.checkbox(cx, cy, 9.5, !isBlank && chk.checked, BRAND_GREEN);
+    pdf.text(chk.label, cx + 14, cy + 8, !isBlank && chk.checked ? 'F2' : 'F1', 8.2, SUBTLE);
+  });
+  y += Math.ceil(input.checklist.length / 2) * 17 + 10;
+
+  // Section 5: Requested Remedy
+  pdf.text('5. REQUESTED REMEDY (TICK ONE)', MARGIN, y, 'F2', 9, DARK_GREEN);
+  y += 12;
+  input.resolutionOptions.forEach((opt, idx) => {
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const rx = MARGIN + col * cColW;
+    const ry = y + row * 17;
+    const checked = !isBlank && input.selectedResolutionId === opt.id;
+    pdf.checkbox(rx, ry, 10, checked, BRAND_GREEN);
+    pdf.text(opt.label, rx + 15, ry + 8.5, checked ? 'F2' : 'F1', 8.5, DARK_GREEN);
+  });
+  y += Math.ceil(input.resolutionOptions.length / 2) * 17 + 10;
+
+  // Section 6: Description & Evidence
+  pdf.text('6. DESCRIPTION OF ISSUE & EVIDENCE NOTES', MARGIN, y, 'F2', 9, DARK_GREEN);
+  y += 10;
+  const descHeight = 64;
+  pdf.text('WHAT HAPPENED? (VARIETY, CONDITION, SMELL, TEMPERATURE, SHORTAGE, OR TAMPERING)', MARGIN, y, 'F2', 7.2, MUTED);
+  pdf.strokeRect(MARGIN, y + 4, CONTENT_WIDTH, descHeight, BORDER, 0.85, WHITE);
+  if (isBlank || !input.description) {
+    pdf.line(MARGIN + 8, y + 24, MARGIN + CONTENT_WIDTH - 8, y + 24, ROW_DIVIDER, 0.75);
+    pdf.line(MARGIN + 8, y + 42, MARGIN + CONTENT_WIDTH - 8, y + 42, ROW_DIVIDER, 0.75);
+    pdf.line(MARGIN + 8, y + 60, MARGIN + CONTENT_WIDTH - 8, y + 60, ROW_DIVIDER, 0.75);
+  } else {
+    const descLines = wrapText(input.description, CONTENT_WIDTH - 16, 'F1', 8.8).slice(0, 4);
+    descLines.forEach((line, idx) => {
+      pdf.text(line, MARGIN + 8, y + 18 + idx * 13, 'F1', 8.8, DARK_GREEN);
+    });
+  }
+
+  y += descHeight + 14;
+  const evHeight = 36;
+  pdf.text('EVIDENCE NOTES (SCALE READING, BROKEN SEAL NO., PHOTO COUNT, WITNESS / HUB OFFICER)', MARGIN, y, 'F2', 7.2, MUTED);
+  pdf.strokeRect(MARGIN, y + 4, CONTENT_WIDTH, evHeight, BORDER, 0.85, WHITE);
+  if (isBlank || !input.evidenceNote) {
+    pdf.line(MARGIN + 8, y + 24, MARGIN + CONTENT_WIDTH - 8, y + 24, ROW_DIVIDER, 0.75);
+  } else {
+    const evLines = wrapText(input.evidenceNote, CONTENT_WIDTH - 16, 'F3', 8.2).slice(0, 2);
+    evLines.forEach((line, idx) => {
+      pdf.text(line, MARGIN + 8, y + 18 + idx * 12, 'F3', 8.2, BODY);
+    });
+  }
+
+  // Section 7: Seller Response & Resolution
+  y += evHeight + 18;
+  if (y + 130 > PAGE_HEIGHT - 24) {
+    pdf.addPage();
+    y = 48;
+  }
+  pdf.text('7. SELLER RESPONSE & SIGN-OFF', MARGIN, y, 'F2', 9, DARK_GREEN);
+  y += 10;
+  pdf.strokeRect(MARGIN, y, CONTENT_WIDTH, 40, BORDER, 0.85, SURFACE);
+  if (!isBlank && input.sellerResponse) {
+    const respLines = wrapText(
+      `${input.claimStatusLabel ? `[${input.claimStatusLabel}] ` : ''}${input.sellerResponse}`,
+      CONTENT_WIDTH - 16,
+      'F1',
+      8.5
+    ).slice(0, 2);
+    respLines.forEach((line, idx) => {
+      pdf.text(line, MARGIN + 8, y + 16 + idx * 12, 'F1', 8.5, DARK_GREEN);
+    });
+  } else {
+    pdf.text('Seller Decision:  [  ] Accepted   [  ] Counter-Offer   [  ] Replacement Dispatched   [  ] Escalated', MARGIN + 10, y + 15, 'F1', 8, SUBTLE);
+    pdf.text('Response Note: ____________________________________________________________________', MARGIN + 10, y + 31, 'F1', 8, SUBTLE);
+  }
+
+  y += 50;
+  const sigW = (CONTENT_WIDTH - 24) / 3;
+  const sigDefs = [
+    { label: 'BUYER SIGNATURE', val: isBlank ? '' : input.buyerSignatureName || input.buyerName || '', date: isBlank ? '' : input.buyerSignedDate || '' },
+    { label: 'SELLER / HUB OFFICER', val: '', date: '' },
+    { label: 'RIDER WITNESS & PLATE', val: isBlank ? '' : input.riderInfo || '', date: '' },
+  ];
+  sigDefs.forEach((s, idx) => {
+    const sx = MARGIN + idx * (sigW + 12);
+    pdf.strokeRect(sx, y, sigW, 50, BORDER, 0.8, WHITE);
+    if (s.val) {
+      const nameLine = wrapText(s.val, sigW - 12, 'F2', 8.2)[0] || '';
+      pdf.text(nameLine, sx + 6, y + 20, 'F2', 8.2, DARK_GREEN);
+    }
+    pdf.line(sx + 6, y + 28, sx + sigW - 6, y + 28, MUTED, 0.7);
+    pdf.text(s.label, sx + 6, y + 37, 'F2', 6.8, MUTED);
+    pdf.text(s.date ? `Date: ${s.date}` : 'Date: ____/____/20____', sx + 6, y + 46, 'F1', 6.8, SUBTLE);
+  });
+
+  if (input.supportPhone) {
+    pdf.text(
+      `HarvestLine Return & Dispute Desk: ${input.supportPhone} | Keep one copy with buyer and one copy with rider/hub.`,
+      MARGIN,
+      y + 64,
+      'F1',
+      7.4,
+      MUTED
+    );
+  }
+
+  return pdf.toPdfBytes();
+}
+
+export function buildReturnFormPdfBlob(input: ReturnFormPdfInput): Blob {
+  const bytes = buildReturnFormPdfBytes(input);
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return new Blob([copy], { type: 'application/pdf' });
+}
+
+export interface PolicyPdfInput {
+  title: string;
+  subtitle: string;
+  metaLine: string;
+  highlights: string[];
+  sections: { number: string | number; title: string; paragraphs: string[]; bullets?: string[] }[];
+  footerNote?: string;
+}
+
+export function buildPolicyPdfBytes(input: PolicyPdfInput): Uint8Array {
+  const pdf = new PdfCanvas();
+  let y = 46;
+
+  pdf.fillRect(MARGIN, y - 12, CONTENT_WIDTH, 56, DARK_GREEN);
+  pdf.text(input.title, MARGIN + 16, y + 10, 'F2', 14.5, WHITE);
+  pdf.text(input.subtitle, MARGIN + 16, y + 27, 'F1', 9, WHITE);
+
+  y += 58;
+  pdf.text(input.metaLine, MARGIN, y, 'F1', 8.5, MUTED);
+  y += 14;
+
+  if (input.highlights.length > 0) {
+    const bulletLines = input.highlights.flatMap((h) => wrapText(`- ${h}`, CONTENT_WIDTH - 24, 'F1', 8.5));
+    const boxH = 22 + bulletLines.length * 11.5;
+    pdf.roundedRect(MARGIN, y, CONTENT_WIDTH, boxH, 6, MINT_BG, MINT_BORDER, 0.9);
+    pdf.text('PLAIN-LANGUAGE SUMMARY', MARGIN + 12, y + 14, 'F2', 8, DEEP_GREEN);
+    bulletLines.forEach((line, idx) => {
+      pdf.text(line, MARGIN + 12, y + 27 + idx * 11.5, 'F1', 8.5, DARK_GREEN);
+    });
+    y += boxH + 18;
+  }
+
+  for (const sec of input.sections) {
+    if (y > PAGE_HEIGHT - 80) {
+      pdf.addPage();
+      y = 48;
+    }
+    pdf.text(`${sec.number}. ${sec.title}`, MARGIN, y, 'F2', 10, DARK_GREEN);
+    y += 13;
+    for (const para of sec.paragraphs) {
+      const lines = wrapText(para, CONTENT_WIDTH, 'F1', 8.8);
+      for (const line of lines) {
+        if (y > PAGE_HEIGHT - 46) {
+          pdf.addPage();
+          y = 48;
+        }
+        pdf.text(line, MARGIN, y, 'F1', 8.8, BODY);
+        y += 11.5;
+      }
+      y += 4;
+    }
+    if (sec.bullets) {
+      for (const bullet of sec.bullets) {
+        const lines = wrapText(`- ${bullet}`, CONTENT_WIDTH - 12, 'F1', 8.5);
+        for (const line of lines) {
+          if (y > PAGE_HEIGHT - 46) {
+            pdf.addPage();
+            y = 48;
+          }
+          pdf.text(line, MARGIN + 10, y, 'F1', 8.5, SUBTLE);
+          y += 11;
+        }
+      }
+      y += 6;
+    }
+    y += 6;
+  }
+
+  if (input.footerNote) {
+    if (y > PAGE_HEIGHT - 50) {
+      pdf.addPage();
+      y = 48;
+    }
+    const noteLines = wrapText(input.footerNote, CONTENT_WIDTH, 'F1', 8);
+    pdf.line(MARGIN, y, PAGE_WIDTH - MARGIN, y, BORDER, 0.8);
+    y += 12;
+    noteLines.forEach((line) => {
+      pdf.text(line, MARGIN, y, 'F1', 8, MUTED);
+      y += 10.5;
+    });
+  }
+
+  return pdf.toPdfBytes();
+}
+
+export function buildPolicyPdfBlob(input: PolicyPdfInput): Blob {
+  const bytes = buildPolicyPdfBytes(input);
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return new Blob([copy], { type: 'application/pdf' });
 }

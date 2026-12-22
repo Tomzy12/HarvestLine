@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Scale,
   ShieldCheck,
@@ -7,9 +7,27 @@ import {
   MapPin,
   ArrowRight,
   Info,
+  FileDown,
+  FileText,
+  RotateCcw,
 } from 'lucide-react';
 import { SITE_CONTACT } from '../config/siteContact';
 import { MOBILE_MONEY_CHANNELS } from '../types/marketplace';
+import {
+  CLAIM_RESOLUTIONS,
+  REJECT_REASONS,
+  getAgreementClauses,
+} from '../utils/tradeAgreement';
+import {
+  buildBlankAgreementPdfBlob,
+  buildPolicyPdfBlob,
+  buildReturnFormPdfBlob,
+  triggerBlobDownload,
+} from '../utils/receiptPdf';
+import {
+  RETURN_INSPECTION_CHECKLIST,
+  ReturnProductsFormModal,
+} from './ReturnProductsFormModal';
 
 interface PolicySection {
   id: string;
@@ -316,6 +334,8 @@ export const LegalPoliciesPanel: React.FC<LegalPoliciesPanelProps> = ({
       ? RETURNS_HIGHLIGHTS
       : PRIVACY_HIGHLIGHTS;
 
+  const [showReturnFormModal, setShowReturnFormModal] = useState(false);
+
   const handleDownloadText = () => {
     const content = buildPlainTextPolicy(mode);
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
@@ -331,6 +351,58 @@ export const LegalPoliciesPanel: React.FC<LegalPoliciesPanelProps> = ({
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadPolicyPdf = () => {
+    const title = isTerms
+      ? 'HarvestLine Terms of Use'
+      : isReturns
+        ? 'HarvestLine Return, Reject & Trade Policy'
+        : 'HarvestLine Privacy Policy';
+    const blob = buildPolicyPdfBlob({
+      title,
+      subtitle: `${SITE_CONTACT.legalEntityName} - Official Marketplace Policy`,
+      metaLine: `Version ${SITE_CONTACT.policyVersion} | Effective: ${SITE_CONTACT.policyEffectiveDate} | Support: ${SITE_CONTACT.supportPhone}`,
+      highlights,
+      sections: sections.map((sec) => ({
+        number: sec.number,
+        title: sec.title,
+        paragraphs: sec.paragraphs,
+        bullets: sec.bullets,
+      })),
+      footerNote:
+        'Operational marketplace template. Review with qualified legal counsel for jurisdiction-specific commercial requirements.',
+    });
+    const filename = isTerms
+      ? `HarvestLine-Terms-of-Use-v${SITE_CONTACT.policyVersion}.pdf`
+      : isReturns
+        ? `HarvestLine-Return-Reject-Policy-v${SITE_CONTACT.policyVersion}.pdf`
+        : `HarvestLine-Privacy-Policy-v${SITE_CONTACT.policyVersion}.pdf`;
+    triggerBlobDownload(blob, filename);
+  };
+
+  const handleDownloadBlankAgreementPdf = () => {
+    const blob = buildBlankAgreementPdfBlob({
+      version: SITE_CONTACT.policyVersion,
+      clauses: getAgreementClauses('bulk_binding', 'On arrival (2h fish / 4h fresh / 24h dry)'),
+      supportPhone: SITE_CONTACT.supportPhone,
+    });
+    triggerBlobDownload(blob, `HarvestLine-Trade-Agreement-Form-v${SITE_CONTACT.policyVersion}.pdf`);
+  };
+
+  const handleDownloadBlankReturnFormPdf = () => {
+    const blob = buildReturnFormPdfBlob({
+      isBlank: true,
+      reasonOptions: REJECT_REASONS.map((r) => ({ id: r.id, shortLabel: r.shortLabel })),
+      resolutionOptions: CLAIM_RESOLUTIONS.map((res) => ({ id: res.id, label: res.label })),
+      checklist: RETURN_INSPECTION_CHECKLIST.map((item) => ({
+        key: item.key,
+        label: item.label,
+        checked: false,
+      })),
+      supportPhone: SITE_CONTACT.supportPhone,
+    });
+    triggerBlobDownload(blob, 'HarvestLine-Return-Reject-Form-Blank.pdf');
   };
 
   const scrollToSection = (sectionId: string) => {
@@ -376,6 +448,14 @@ export const LegalPoliciesPanel: React.FC<LegalPoliciesPanelProps> = ({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={handleDownloadPolicyPdf}
+              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#14281D] text-white text-xs font-semibold hover:bg-[#1B6B3A] inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <FileDown className="w-4 h-4" />
+              <span>Save PDF</span>
+            </button>
+            <button
+              type="button"
               onClick={handleDownloadText}
               className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#DCE3DA] bg-[#F8FAF7] text-xs font-semibold text-[#14281D] hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
             >
@@ -411,7 +491,51 @@ export const LegalPoliciesPanel: React.FC<LegalPoliciesPanelProps> = ({
             ))}
           </ul>
         </div>
+
+        {isReturns && (
+          <div className="bg-[#FEF7EC] border border-[#F5D0A9] rounded-xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-[#7A4100]">
+                Printable Agreement &amp; Return Forms (PDF / Fill Online)
+              </p>
+              <p className="text-xs text-[#526058]">
+                Download blank pen-fill forms for markets and aggregation hubs, or fill out the Return / Reject Products form online and save it as a PDF or print it.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowReturnFormModal(true)}
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#7A4100] text-white text-xs font-semibold hover:bg-[#5E3200] inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>Fillable Return Form</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadBlankReturnFormPdf}
+                className="min-h-[42px] px-3 py-2 rounded-xl border border-[#F5D0A9] bg-white text-xs font-semibold text-[#7A4100] hover:bg-[#FCEAD0] inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <FileText className="w-4 h-4" />
+                <span>Blank Return PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadBlankAgreementPdf}
+                className="min-h-[42px] px-3 py-2 rounded-xl border border-[#DCE3DA] bg-white text-xs font-semibold text-[#14281D] hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <FileDown className="w-4 h-4 text-[#1B6B3A]" />
+                <span>Agreement Form PDF</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
+
+      <ReturnProductsFormModal
+        open={showReturnFormModal}
+        onClose={() => setShowReturnFormModal(false)}
+      />
 
       {/* Main Layout: Contents Sidebar + Policy Clauses */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

@@ -8,6 +8,8 @@ import {
   FileDown,
   Clock,
   AlertTriangle,
+  Printer,
+  FileText,
 } from 'lucide-react';
 import type { ProduceOrder } from '../types/marketplace';
 import { BrandLogo } from './BrandLogo';
@@ -20,7 +22,12 @@ import {
   getInspectionWindowForItems,
   isBulkOrder,
 } from '../utils/tradeAgreement';
-import { buildAgreementPdfBlob, triggerBlobDownload } from '../utils/receiptPdf';
+import {
+  buildAgreementPdfBlob,
+  buildBlankAgreementPdfBlob,
+  triggerBlobDownload,
+} from '../utils/receiptPdf';
+import { SITE_CONTACT } from '../config/siteContact';
 
 interface TradeAgreementModalProps {
   order: ProduceOrder | null;
@@ -92,6 +99,19 @@ export const TradeAgreementModal: React.FC<TradeAgreementModalProps> = ({
       console.error('Agreement PDF generation failed:', err);
     } finally {
       setDownloadingPdf(false);
+    }
+  };
+
+  const handleSaveBlankFormPdf = () => {
+    try {
+      const blob = buildBlankAgreementPdfBlob({
+        version: order.agreementVersion || AGREEMENT_VERSION,
+        clauses: getAgreementClauses('bulk_binding', 'On arrival (2h fish / 4h fresh / 24h dry)'),
+        supportPhone: SITE_CONTACT.supportPhone,
+      });
+      triggerBlobDownload(blob, 'HarvestLine-Trade-Agreement-Blank-Form.pdf');
+    } catch (err) {
+      console.error('Blank agreement PDF generation failed:', err);
     }
   };
 
@@ -236,21 +256,37 @@ export const TradeAgreementModal: React.FC<TradeAgreementModalProps> = ({
           </div>
         </div>
 
-        <div className="border-t border-[#E4EAE2] bg-[#F8FAF7] px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="border-t border-[#E4EAE2] bg-[#F8FAF7] px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 no-print">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={downloadingPdf}
-              onClick={() => void handleSavePdf()}
-              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#14281D] text-white text-xs font-semibold hover:bg-[#1B6B3A] inline-flex items-center gap-1.5"
+              onClick={handleSavePdf}
+              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#14281D] text-white text-xs font-semibold hover:bg-[#1B6B3A] inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <FileDown className="w-4 h-4" />
               <span>{downloadingPdf ? 'Saving...' : 'Save PDF'}</span>
             </button>
             <button
               type="button"
+              onClick={handleSaveBlankFormPdf}
+              className="min-h-[42px] px-3 py-2 rounded-xl border border-[#DCE3DA] bg-white text-[#14281D] text-xs font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <FileText className="w-4 h-4 text-[#1B6B3A]" />
+              <span>Blank Form PDF</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="min-h-[42px] px-3 py-2 rounded-xl border border-[#DCE3DA] bg-white text-[#14281D] text-xs font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Printer className="w-4 h-4 text-[#1B6B3A]" />
+              <span>Print</span>
+            </button>
+            <button
+              type="button"
               onClick={() => void handleCopy()}
-              className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#DCE3DA] bg-white text-[#14281D] text-xs font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5"
+              className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#DCE3DA] bg-white text-[#14281D] text-xs font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               {copied ? (
                 <CheckCircle2 className="w-4 h-4 text-[#1B6B3A]" />
