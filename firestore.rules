@@ -534,7 +534,7 @@ service cloud.firestore {
         && incoming().buyerId == existing().buyerId
         && incoming().farmerId == existing().farmerId
         && incoming().createdAt == existing().createdAt
-        && (!('handoverPinHash' in existing()) || incoming().handoverPinHash == existing().handoverPinHash)
+        && (!('handoverPinHash' in existing()) || ('handoverPinHash' in incoming() && incoming().handoverPinHash == existing().handoverPinHash))
         && incoming().updatedAt == request.time
         && (
           (
@@ -546,10 +546,11 @@ service cloud.firestore {
               || existing().escrowStatus != 'held'
               || (
                 (!('escrowStatus' in incoming()) || incoming().escrowStatus == existing().escrowStatus)
-                && (!('paymentStatus' in incoming()) || incoming().paymentStatus == existing().paymentStatus)
+                && (!('paymentStatus' in incoming()) || ('paymentStatus' in existing() && incoming().paymentStatus == existing().paymentStatus))
               )
               || (
-                incoming().escrowStatus == 'released'
+                'escrowStatus' in incoming()
+                && incoming().escrowStatus == 'released'
                 && incoming().status == 'delivered'
                 && isFarmerHandoverPinValid(incoming(), existing())
               )
@@ -562,11 +563,13 @@ service cloud.firestore {
             ])
           ) || (
             existing().farmerId == request.auth.uid
+            && 'paymentStatus' in incoming()
             && incoming().paymentStatus == 'paid'
             && (!('escrowStatus' in existing()) || existing().escrowStatus != 'held')
             && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'updatedAt'])
           ) || (
             existing().farmerId == request.auth.uid
+            && 'sellerAgreementAccepted' in incoming()
             && incoming().sellerAgreementAccepted == true
             && incoming().diff(existing()).affectedKeys().hasOnly(['sellerAgreementAccepted', 'updatedAt'])
           ) || (
@@ -586,6 +589,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['deliveryLandmark', 'updatedAt'])
           ) || (
             existing().buyerId == request.auth.uid
+            && 'paymentStatus' in incoming()
             && incoming().paymentStatus in ['awaiting_payment', 'receipt_submitted', 'escrow_held']
             && (!('escrowStatus' in incoming()) || incoming().escrowStatus in ['none', 'held'])
             && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paymentReference', 'mpesaCheckoutRequestId', 'escrowStatus', 'updatedAt'])
