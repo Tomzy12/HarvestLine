@@ -43,6 +43,7 @@ import {
   Minus,
   MapPin,
   TrendingUp,
+  Repeat,
 } from 'lucide-react';
 import {
   auth,
@@ -79,6 +80,15 @@ import {
   type SupportTopic,
   type TradeAgreementTier,
   type VarietyBasketPreset,
+  type BasketSubscription,
+  type HarvestPreOrder,
+  type FreightPool,
+  type FreightPoolMember,
+  type FreightPoolStatus,
+  type PoolMemberBusinessType,
+  type PoolVehicleType,
+  type SubscriptionFrequency,
+  type SubscriptionStatus,
 } from './types/marketplace';
 import {
   HERO_HARVEST_IMAGE,
@@ -117,6 +127,18 @@ import { BrandLogo } from './components/BrandLogo';
 import { VarietyBasketsSection } from './components/VarietyBasketsSection';
 import { BuyProduceView } from './components/BuyProduceView';
 import { MarketDataView } from './components/MarketDataView';
+import {
+  SubscriptionsAndPoolsView,
+  type PlansSectionTab,
+} from './components/SubscriptionsAndPoolsView';
+import {
+  POOL_VEHICLE_SPECS,
+  STARTER_FREIGHT_POOLS,
+  generateShortCode,
+  getNextWeekdayIso,
+  type HarvestPreOrderOffer,
+  type SubscriptionPlanTemplate,
+} from './data/subscriptionsAndPools';
 import { SITE_CONTACT } from './config/siteContact';
 import { useCurrency } from './context/CurrencyContext';
 import { useLanguage } from './context/LanguageContext';
@@ -132,7 +154,7 @@ import {
   type LocationPoint,
 } from './utils/mapsQuota';
 
-type ActiveView = 'market' | 'prices' | 'buy' | 'orders' | 'sms' | 'sell' | 'support';
+type ActiveView = 'market' | 'prices' | 'plans' | 'buy' | 'orders' | 'sms' | 'sell' | 'support';
 
 const STORAGE_KEYS = {
   lowBandwidth: 'harvestline_low_bandwidth_v1',
@@ -229,6 +251,14 @@ export default function App() {
   const [localInquiries, setLocalInquiries] = useState<SupportInquiry[]>(() =>
     readStorageJson<SupportInquiry[]>(STORAGE_KEYS.localInquiries, [])
   );
+
+  // Subscriptions, Harvest Pre-Orders & Shared Freight Pools
+  const [plansTab, setPlansTab] = useState<PlansSectionTab>('recurring');
+  const [subscriptions, setSubscriptions] = useState<BasketSubscription[]>([]);
+  const [buyerPreOrders, setBuyerPreOrders] = useState<HarvestPreOrder[]>([]);
+  const [farmerPreOrders, setFarmerPreOrders] = useState<HarvestPreOrder[]>([]);
+  const [liveFreightPools, setLiveFreightPools] = useState<FreightPool[]>([]);
+  const [myPoolMemberships, setMyPoolMemberships] = useState<Record<string, FreightPoolMember>>({});
 
   // Non-blocking feedback banner
   const [toastMessage, setToastMessage] = useState('');
@@ -794,6 +824,492 @@ export default function App() {
 
     return unsubscribe;
   }, [authReady, user]);
+
+  // Recurring Basket Subscriptions (strictly owner-scoped)
+  useEffect(() => {
+    if (!authReady || !user) {
+      setSubscriptions([]);
+      return;
+    }
+    const q = query(
+      collection(db, 'subscriptions'),
+      where('buyerId', '==', user.uid),
+      limit(25)
+    );
+    return onSnapshot(
+      q,
+      (snap) => {
+        const next: BasketSubscription[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              buyerId: String(data.buyerId || ''),
+              buyerName: String(data.buyerName || ''),
+              basketId: String(data.basketId || ''),
+              basketTitle: String(data.basketTitle || ''),
+              summaryText: String(data.summaryText || ''),
+              audienceType: data.audienceType as BasketSubscription['audienceType'],
+              frequency: data.frequency as SubscriptionFrequency,
+              deliveryDay: String(data.deliveryDay || 'Saturday'),
+              deliveryWindow: String(data.deliveryWindow || ''),
+              deliveryMode: data.deliveryMode as DeliveryMode,
+              deliveryLandmark: String(data.deliveryLandmark || ''),
+              pricePerCycle: Number(data.pricePerCycle || 0),
+              status: data.status as SubscriptionStatus,
+              nextDeliveryDate: String(data.nextDeliveryDate || ''),
+              paymentMethod: data.paymentMethod as PaymentMethod,
+              createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
+              updatedAtMs: data.updatedAt?.toMillis?.() ?? Date.now(),
+            };
+          })
+          .sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
+        setSubscriptions(next);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'subscriptions');
+      }
+    );
+  }, [authReady, user]);
+
+  // Harvest Pre-Orders (buyer + farmer scoped)
+  useEffect(() => {
+    if (!authReady || !user) {
+      setBuyerPreOrders([]);
+      setFarmerPreOrders([]);
+      return;
+    }
+    const mapPreOrder = (d: { id: string; data: () => Record<string, any> }): HarvestPreOrder => {
+      const data = d.data();
+      return {
+        id: d.id,
+        reservationCode: String(data.reservationCode || ''),
+        buyerId: String(data.buyerId || ''),
+        buyerName: String(data.buyerName || ''),
+        farmerId: String(data.farmerId || ''),
+        farmName: String(data.farmName || ''),
+        listingId: String(data.listingId || ''),
+        produceTitle: String(data.produceTitle || ''),
+        unit: data.unit as ProduceUnit,
+        reservedQty: Number(data.reservedQty || 1),
+        unitPrice: Number(data.unitPrice || 0),
+        totalAmount: Number(data.totalAmount || 0),
+        targetHarvestDate: String(data.targetHarvestDate || ''),
+        deliveryMode: data.deliveryMode as DeliveryMode,
+        deliveryLandmark: String(data.deliveryLandmark || ''),
+        depositPct: (data.depositPct === 10 || data.depositPct === 30 ? data.depositPct : 20) as 10 | 20 | 30,
+        depositAmount: Number(data.depositAmount || 0),
+        status: data.status as HarvestPreOrder['status'],
+        notes: data.notes ? String(data.notes) : undefined,
+        createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
+        updatedAtMs: data.updatedAt?.toMillis?.() ?? Date.now(),
+      };
+    };
+
+    const unsubBuyer = onSnapshot(
+      query(collection(db, 'preOrders'), where('buyerId', '==', user.uid), limit(25)),
+      (snap) => setBuyerPreOrders(snap.docs.map(mapPreOrder)),
+      (error) => handleFirestoreError(error, OperationType.LIST, 'preOrders')
+    );
+    const unsubFarmer = onSnapshot(
+      query(collection(db, 'preOrders'), where('farmerId', '==', user.uid), limit(25)),
+      (snap) => setFarmerPreOrders(snap.docs.map(mapPreOrder)),
+      (error) => handleFirestoreError(error, OperationType.LIST, 'preOrders')
+    );
+
+    return () => {
+      unsubBuyer();
+      unsubFarmer();
+    };
+  }, [authReady, user]);
+
+  // Shared Freight Pools (public open/locked/dispatched/completed routes)
+  useEffect(() => {
+    const q = query(
+      collection(db, 'freightPools'),
+      where('status', 'in', ['open', 'locked', 'dispatched', 'completed']),
+      limit(30)
+    );
+    return onSnapshot(
+      q,
+      (snap) => {
+        const next: FreightPool[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              poolCode: String(data.poolCode || ''),
+              creatorId: String(data.creatorId || ''),
+              creatorName: String(data.creatorName || ''),
+              originHubId: String(data.originHubId || ''),
+              originHubName: String(data.originHubName || ''),
+              destinationZone: String(data.destinationZone || ''),
+              vehicleType: (data.vehicleType === 'lorry' ? 'lorry' : 'pickup') as PoolVehicleType,
+              departureDate: String(data.departureDate || ''),
+              departureWindow: String(data.departureWindow || ''),
+              capacityKg: Number(data.capacityKg || 1200),
+              totalFreightCost: Number(data.totalFreightCost || 0),
+              reservedWeightKg: Number(data.reservedWeightKg || 0),
+              memberCount: Number(data.memberCount || 0),
+              maxMembers: Number(data.maxMembers || 10),
+              status: data.status as FreightPoolStatus,
+              createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
+              updatedAtMs: data.updatedAt?.toMillis?.() ?? Date.now(),
+            };
+          })
+          .sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
+        setLiveFreightPools(next);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'freightPools');
+      }
+    );
+  }, []);
+
+  // Load current user's own membership docs for visible live freight pools (one-time getDoc per pool)
+  useEffect(() => {
+    if (!authReady || !user || liveFreightPools.length === 0) {
+      setMyPoolMemberships({});
+      return;
+    }
+    let cancelled = false;
+    const loadMemberships = async () => {
+      const next: Record<string, FreightPoolMember> = {};
+      await Promise.all(
+        liveFreightPools.slice(0, 20).map(async (pool) => {
+          try {
+            const snap = await getDoc(
+              doc(db, 'freightPools', pool.id, 'members', user.uid)
+            );
+            if (snap.exists()) {
+              const data = snap.data();
+              next[pool.id] = {
+                id: snap.id,
+                poolId: pool.id,
+                memberId: String(data.memberId || ''),
+                memberName: String(data.memberName || ''),
+                businessType: data.businessType as PoolMemberBusinessType,
+                dropoffLandmark: String(data.dropoffLandmark || ''),
+                pledgedWeightKg: Number(data.pledgedWeightKg || 0),
+                produceSummary: String(data.produceSummary || ''),
+                estimatedShare: Number(data.estimatedShare || 0),
+                createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
+              };
+            }
+          } catch {
+            // Skip unreadable membership doc safely
+          }
+        })
+      );
+      if (!cancelled) setMyPoolMemberships(next);
+    };
+    void loadMemberships();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user, liveFreightPools]);
+
+  const combinedPreOrders = useMemo<HarvestPreOrder[]>(() => {
+    const map = new Map<string, HarvestPreOrder>();
+    for (const po of [...buyerPreOrders, ...farmerPreOrders]) {
+      map.set(po.id, po);
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0)
+    );
+  }, [buyerPreOrders, farmerPreOrders]);
+
+  const combinedFreightPools = useMemo<FreightPool[]>(() => {
+    const liveCodes = new Set(liveFreightPools.map((p) => p.poolCode.toUpperCase()));
+    const samples = STARTER_FREIGHT_POOLS.filter(
+      (p) => !liveCodes.has(p.poolCode.toUpperCase())
+    );
+    return [...liveFreightPools, ...samples];
+  }, [liveFreightPools]);
+
+  const handleCreateSubscription = async (payload: {
+    plan: SubscriptionPlanTemplate;
+    frequency: SubscriptionFrequency;
+    deliveryDay: string;
+    deliveryWindow: string;
+    deliveryMode: DeliveryMode;
+    deliveryLandmark: string;
+    paymentMethod: PaymentMethod;
+  }) => {
+    if (!user) return;
+    try {
+      await addDoc(collection(db, 'subscriptions'), {
+        buyerId: user.uid,
+        buyerName: (user.displayName || 'HarvestLine Subscriber').slice(
+          0,
+          BLUEPRINT_LIMITS.maxNameLength
+        ),
+        basketId: payload.plan.id,
+        basketTitle: payload.plan.title.slice(0, BLUEPRINT_LIMITS.maxTitleLength),
+        summaryText: payload.plan.summaryText.slice(0, BLUEPRINT_LIMITS.maxSummaryLength),
+        audienceType: payload.plan.audienceType,
+        frequency: payload.frequency,
+        deliveryDay: payload.deliveryDay,
+        deliveryWindow: payload.deliveryWindow.slice(0, 60),
+        deliveryMode: payload.deliveryMode,
+        deliveryLandmark: payload.deliveryLandmark.slice(0, BLUEPRINT_LIMITS.maxLandmarkLength),
+        pricePerCycle: payload.plan.pricePerCycleUsd,
+        status: 'active',
+        nextDeliveryDate: getNextWeekdayIso(payload.deliveryDay),
+        paymentMethod: payload.paymentMethod,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(`Subscribed to ${payload.plan.title} (${payload.frequency}).`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'subscriptions');
+    }
+  };
+
+  const handleUpdateSubscription = async (
+    sub: BasketSubscription,
+    updates: {
+      status?: SubscriptionStatus;
+      frequency?: SubscriptionFrequency;
+      deliveryDay?: string;
+      nextDeliveryDate?: string;
+      deliveryLandmark?: string;
+    }
+  ) => {
+    if (!user) return;
+    try {
+      await updateDoc(doc(db, 'subscriptions', sub.id), {
+        ...(updates.status ? { status: updates.status } : {}),
+        ...(updates.frequency ? { frequency: updates.frequency } : {}),
+        ...(updates.deliveryDay ? { deliveryDay: updates.deliveryDay } : {}),
+        ...(updates.nextDeliveryDate ? { nextDeliveryDate: updates.nextDeliveryDate } : {}),
+        ...(updates.deliveryLandmark
+          ? { deliveryLandmark: updates.deliveryLandmark.slice(0, BLUEPRINT_LIMITS.maxLandmarkLength) }
+          : {}),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(`Updated ${sub.basketTitle}${updates.status ? ` (${updates.status})` : ''}.`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `subscriptions/${sub.id}`);
+    }
+  };
+
+  const handleCreatePreOrder = async (payload: {
+    offer: HarvestPreOrderOffer;
+    reservedQty: number;
+    depositPct: 10 | 20 | 30;
+    deliveryMode: DeliveryMode;
+    deliveryLandmark: string;
+    notes?: string;
+  }) => {
+    if (!user) return;
+    const totalAmount = Number((payload.offer.unitPriceUsd * payload.reservedQty).toFixed(2));
+    const depositAmount = Number(((totalAmount * payload.depositPct) / 100).toFixed(2));
+    const reservationCode = generateShortCode('PRE');
+    try {
+      await addDoc(collection(db, 'preOrders'), {
+        reservationCode,
+        buyerId: user.uid,
+        buyerName: (user.displayName || 'Buyer').slice(0, BLUEPRINT_LIMITS.maxNameLength),
+        farmerId: payload.offer.farmerId,
+        farmName: payload.offer.farmName.slice(0, BLUEPRINT_LIMITS.maxFarmNameLength),
+        listingId: payload.offer.listingId,
+        produceTitle: payload.offer.produceTitle.slice(0, BLUEPRINT_LIMITS.maxTitleLength),
+        unit: payload.offer.unit,
+        reservedQty: payload.reservedQty,
+        unitPrice: payload.offer.unitPriceUsd,
+        totalAmount,
+        targetHarvestDate: payload.offer.estimatedHarvestDate,
+        deliveryMode: payload.deliveryMode,
+        deliveryLandmark: payload.deliveryLandmark.slice(0, BLUEPRINT_LIMITS.maxLandmarkLength),
+        depositPct: payload.depositPct,
+        depositAmount,
+        status: 'reserved',
+        ...(payload.notes ? { notes: payload.notes.slice(0, 200) } : {}),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(`Pre-order ${reservationCode} reserved for ${payload.offer.estimatedHarvestDate}.`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'preOrders');
+    }
+  };
+
+  const handleUpdatePreOrderStatus = async (
+    preOrder: HarvestPreOrder,
+    nextStatus: HarvestPreOrder['status'],
+    notes?: string
+  ) => {
+    if (!user) return;
+    try {
+      await updateDoc(doc(db, 'preOrders', preOrder.id), {
+        status: nextStatus,
+        ...(notes !== undefined ? { notes: notes.slice(0, 200) } : {}),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(`Pre-order ${preOrder.reservationCode} updated to ${nextStatus.replace(/_/g, ' ')}.`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `preOrders/${preOrder.id}`);
+    }
+  };
+
+  const handleCreateFreightPool = async (payload: {
+    originHubId: string;
+    originHubName: string;
+    destinationZone: string;
+    vehicleType: PoolVehicleType;
+    departureDate: string;
+    departureWindow: string;
+    totalFreightCost: number;
+  }) => {
+    if (!user) return;
+    const spec = POOL_VEHICLE_SPECS[payload.vehicleType];
+    const poolCode = generateShortCode('POOL');
+    try {
+      await addDoc(collection(db, 'freightPools'), {
+        poolCode,
+        creatorId: user.uid,
+        creatorName: (user.displayName || 'Pool Organizer').slice(
+          0,
+          BLUEPRINT_LIMITS.maxNameLength
+        ),
+        originHubId: payload.originHubId,
+        originHubName: payload.originHubName.slice(0, BLUEPRINT_LIMITS.maxHubNameLength),
+        destinationZone: payload.destinationZone.slice(0, 80),
+        vehicleType: payload.vehicleType,
+        departureDate: payload.departureDate,
+        departureWindow: payload.departureWindow.slice(0, 60),
+        capacityKg: spec.capacityKg,
+        totalFreightCost: payload.totalFreightCost,
+        reservedWeightKg: 0,
+        memberCount: 0,
+        maxMembers: spec.maxMembers,
+        status: 'open',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(`Published shared freight pool ${poolCode}.`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'freightPools');
+    }
+  };
+
+  const handleJoinFreightPool = async (
+    pool: FreightPool,
+    payload: {
+      businessType: PoolMemberBusinessType;
+      dropoffLandmark: string;
+      pledgedWeightKg: number;
+      produceSummary: string;
+      estimatedShare: number;
+    }
+  ) => {
+    if (!user) return;
+    try {
+      let targetPoolId = pool.id;
+      if (pool.isStarterSample) {
+        const promotedRef = doc(collection(db, 'freightPools'));
+        await setDoc(promotedRef, {
+          poolCode: pool.poolCode,
+          creatorId: user.uid,
+          creatorName: pool.creatorName.slice(0, BLUEPRINT_LIMITS.maxNameLength),
+          originHubId: pool.originHubId,
+          originHubName: pool.originHubName.slice(0, BLUEPRINT_LIMITS.maxHubNameLength),
+          destinationZone: pool.destinationZone.slice(0, 80),
+          vehicleType: pool.vehicleType,
+          departureDate: pool.departureDate,
+          departureWindow: pool.departureWindow.slice(0, 60),
+          capacityKg: pool.capacityKg,
+          totalFreightCost: pool.totalFreightCost,
+          reservedWeightKg: pool.reservedWeightKg,
+          memberCount: pool.memberCount,
+          maxMembers: pool.maxMembers,
+          status: 'open',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        targetPoolId = promotedRef.id;
+      }
+
+      const poolRef = doc(db, 'freightPools', targetPoolId);
+      const memberRef = doc(db, 'freightPools', targetPoolId, 'members', user.uid);
+      const batch = writeBatch(db);
+      batch.set(memberRef, {
+        memberId: user.uid,
+        memberName: (user.displayName || 'Pool Buyer').slice(0, BLUEPRINT_LIMITS.maxNameLength),
+        businessType: payload.businessType,
+        dropoffLandmark: payload.dropoffLandmark.slice(0, BLUEPRINT_LIMITS.maxLandmarkLength),
+        pledgedWeightKg: payload.pledgedWeightKg,
+        produceSummary: payload.produceSummary.slice(0, 140),
+        estimatedShare: payload.estimatedShare,
+        createdAt: serverTimestamp(),
+      });
+      batch.update(poolRef, {
+        reservedWeightKg: pool.reservedWeightKg + payload.pledgedWeightKg,
+        memberCount: pool.memberCount + 1,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      setMyPoolMemberships((prev) => ({
+        ...prev,
+        [targetPoolId]: {
+          id: user.uid,
+          poolId: targetPoolId,
+          memberId: user.uid,
+          memberName: user.displayName || 'Pool Buyer',
+          businessType: payload.businessType,
+          dropoffLandmark: payload.dropoffLandmark,
+          pledgedWeightKg: payload.pledgedWeightKg,
+          produceSummary: payload.produceSummary,
+          estimatedShare: payload.estimatedShare,
+          createdAtMs: Date.now(),
+        },
+      }));
+      showToast(`Joined ${pool.poolCode} (${payload.pledgedWeightKg} kg reserved).`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `freightPools/${pool.id}`);
+    }
+  };
+
+  const handleLeaveFreightPool = async (pool: FreightPool, member: FreightPoolMember) => {
+    if (!user) return;
+    try {
+      const poolRef = doc(db, 'freightPools', pool.id);
+      const memberRef = doc(db, 'freightPools', pool.id, 'members', user.uid);
+      const batch = writeBatch(db);
+      batch.delete(memberRef);
+      batch.update(poolRef, {
+        reservedWeightKg: Math.max(0, pool.reservedWeightKg - member.pledgedWeightKg),
+        memberCount: Math.max(0, pool.memberCount - 1),
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      setMyPoolMemberships((prev) => {
+        const copy = { ...prev };
+        delete copy[pool.id];
+        return copy;
+      });
+      showToast(`Left freight pool ${pool.poolCode}.`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `freightPools/${pool.id}/members/${user.uid}`);
+    }
+  };
+
+  const handleUpdateFreightPoolStatus = async (
+    pool: FreightPool,
+    nextStatus: FreightPoolStatus
+  ) => {
+    if (!user) return;
+    try {
+      await updateDoc(doc(db, 'freightPools', pool.id), {
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      });
+      showToast(`Pool ${pool.poolCode} updated to ${nextStatus}.`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `freightPools/${pool.id}`);
+    }
+  };
 
   // Effective catalog: live Firestore listings -> cached listings -> starter catalog,
   // merged with the signed-in farmer's active listings so new harvests always show immediately
@@ -2160,6 +2676,7 @@ export default function App() {
               [
                 { id: 'market', label: t('navMarket') },
                 { id: 'prices', label: t('navPrices') },
+                { id: 'plans', label: t('navPlans') },
                 { id: 'buy', label: t('navBuy') },
                 { id: 'orders', label: t('navOrders') },
                 { id: 'sms', label: t('navSms') },
@@ -2301,6 +2818,22 @@ export default function App() {
             >
               <TrendingUp className="w-3.5 h-3.5 text-[#1B6B3A]" />
               <span>{t('marketPrices')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPlansTab('recurring');
+                setActiveView('plans');
+              }}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-lg border font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                activeView === 'plans'
+                  ? 'border-[#1B6B3A] bg-[#EDF5F0] text-[#14532D]'
+                  : 'border-[#DCE3DA] bg-white text-[#14281D] hover:bg-[#EDF5F0]'
+              }`}
+            >
+              <Repeat className="w-3.5 h-3.5 text-[#1B6B3A]" />
+              <span>{t('plansAndPools')}</span>
             </button>
 
             <button
@@ -2975,6 +3508,32 @@ export default function App() {
           />
         )}
 
+        {/* VIEW 1A2: RECURRING BASKETS, HARVEST PRE-ORDERS & SHARED FREIGHT POOLING */}
+        {activeView === 'plans' && (
+          <SubscriptionsAndPoolsView
+            initialTab={plansTab}
+            lowBandwidth={lowBandwidth}
+            isOnline={isOnline}
+            isSignedIn={Boolean(user)}
+            currentUserId={user?.uid || null}
+            defaultBuyerName={user?.displayName || ''}
+            defaultLandmark={savedLandmark}
+            subscriptions={subscriptions}
+            preOrders={combinedPreOrders}
+            freightPools={combinedFreightPools}
+            myPoolMemberships={myPoolMemberships}
+            onSignInRequest={() => void handleSignIn()}
+            onCreateSubscription={handleCreateSubscription}
+            onUpdateSubscription={handleUpdateSubscription}
+            onCreatePreOrder={handleCreatePreOrder}
+            onUpdatePreOrderStatus={handleUpdatePreOrderStatus}
+            onCreateFreightPool={handleCreateFreightPool}
+            onJoinFreightPool={handleJoinFreightPool}
+            onLeaveFreightPool={handleLeaveFreightPool}
+            onUpdateFreightPoolStatus={handleUpdateFreightPoolStatus}
+          />
+        )}
+
         {/* VIEW 1B: DEDICATED BUY PRODUCE DESK */}
         {activeView === 'buy' && (
           <BuyProduceView
@@ -3159,6 +3718,16 @@ export default function App() {
                 className="hover:text-[#14281D]"
               >
                 {t('footerPrices')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPlansTab('recurring');
+                  setActiveView('plans');
+                }}
+                className="hover:text-[#14281D]"
+              >
+                {t('footerPlans')}
               </button>
               <button
                 type="button"

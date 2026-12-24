@@ -233,6 +233,126 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidSubscription(data) {
+      return data.keys().hasAll([
+          'buyerId', 'buyerName', 'basketId', 'basketTitle', 'summaryText',
+          'audienceType', 'frequency', 'deliveryDay', 'deliveryWindow',
+          'deliveryMode', 'deliveryLandmark', 'pricePerCycle', 'status',
+          'nextDeliveryDate', 'paymentMethod', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'buyerId', 'buyerName', 'basketId', 'basketTitle', 'summaryText',
+          'audienceType', 'frequency', 'deliveryDay', 'deliveryWindow',
+          'deliveryMode', 'deliveryLandmark', 'pricePerCycle', 'status',
+          'nextDeliveryDate', 'paymentMethod', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.buyerId)
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 80
+        && data.basketId is string && data.basketId.size() >= 1 && data.basketId.size() <= 64 && data.basketId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.basketTitle is string && data.basketTitle.size() >= 2 && data.basketTitle.size() <= 80
+        && data.summaryText is string && data.summaryText.size() >= 3 && data.summaryText.size() <= 180
+        && data.audienceType in ['household', 'restaurant_hotel', 'office']
+        && data.frequency in ['weekly', 'biweekly', 'monthly']
+        && data.deliveryDay in ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+        && data.deliveryWindow is string && data.deliveryWindow.size() >= 3 && data.deliveryWindow.size() <= 60
+        && data.deliveryMode in ['Doorstep Delivery', 'Farm Pickup', 'Regional Courier', 'Market Hub Drop-off']
+        && data.deliveryLandmark is string && data.deliveryLandmark.size() >= 2 && data.deliveryLandmark.size() <= 160
+        && data.pricePerCycle is number && data.pricePerCycle > 0 && data.pricePerCycle <= 1000000
+        && data.status in ['active', 'paused', 'cancelled']
+        && data.nextDeliveryDate is string && data.nextDeliveryDate.size() == 10 && data.nextDeliveryDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.paymentMethod in ['M-Pesa', 'Airtel Money', 'Cash on Delivery', 'Mobile Money']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPreOrder(data) {
+      return data.keys().hasAll([
+          'reservationCode', 'buyerId', 'buyerName', 'farmerId', 'farmName',
+          'listingId', 'produceTitle', 'unit', 'reservedQty', 'unitPrice',
+          'totalAmount', 'targetHarvestDate', 'deliveryMode', 'deliveryLandmark',
+          'depositPct', 'depositAmount', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reservationCode', 'buyerId', 'buyerName', 'farmerId', 'farmName',
+          'listingId', 'produceTitle', 'unit', 'reservedQty', 'unitPrice',
+          'totalAmount', 'targetHarvestDate', 'deliveryMode', 'deliveryLandmark',
+          'depositPct', 'depositAmount', 'status', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.reservationCode is string && data.reservationCode.size() >= 4 && data.reservationCode.size() <= 24
+        && data.reservationCode.matches('^[A-Z0-9\\-]+$')
+        && isValidId(data.buyerId)
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 80
+        && isValidId(data.farmerId)
+        && data.farmName is string && data.farmName.size() >= 2 && data.farmName.size() <= 100
+        && isValidId(data.listingId)
+        && data.produceTitle is string && data.produceTitle.size() >= 2 && data.produceTitle.size() <= 80
+        && data.unit in ['kg', 'crate', 'sack', 'liter', 'bunch', 'piece']
+        && data.reservedQty is number && data.reservedQty >= 1 && data.reservedQty <= 100000
+        && data.unitPrice is number && data.unitPrice > 0 && data.unitPrice <= 10000000
+        && data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 100000000
+        && data.targetHarvestDate is string && data.targetHarvestDate.size() == 10 && data.targetHarvestDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.deliveryMode in ['Doorstep Delivery', 'Farm Pickup', 'Regional Courier', 'Market Hub Drop-off']
+        && data.deliveryLandmark is string && data.deliveryLandmark.size() >= 2 && data.deliveryLandmark.size() <= 160
+        && data.depositPct in [10, 20, 30]
+        && data.depositAmount is number && data.depositAmount > 0 && data.depositAmount <= data.totalAmount
+        && data.status in ['reserved', 'confirmed_by_farmer', 'ready_for_pickup', 'converted', 'cancelled']
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFreightPool(data) {
+      return data.keys().hasAll([
+          'poolCode', 'creatorId', 'creatorName', 'originHubId', 'originHubName',
+          'destinationZone', 'vehicleType', 'departureDate', 'departureWindow',
+          'capacityKg', 'totalFreightCost', 'reservedWeightKg', 'memberCount',
+          'maxMembers', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'poolCode', 'creatorId', 'creatorName', 'originHubId', 'originHubName',
+          'destinationZone', 'vehicleType', 'departureDate', 'departureWindow',
+          'capacityKg', 'totalFreightCost', 'reservedWeightKg', 'memberCount',
+          'maxMembers', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.poolCode is string && data.poolCode.size() >= 4 && data.poolCode.size() <= 24
+        && data.poolCode.matches('^[A-Z0-9\\-]+$')
+        && isValidId(data.creatorId)
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80
+        && data.originHubId is string && data.originHubId.size() >= 1 && data.originHubId.size() <= 64 && data.originHubId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.originHubName is string && data.originHubName.size() >= 2 && data.originHubName.size() <= 100
+        && data.destinationZone is string && data.destinationZone.size() >= 2 && data.destinationZone.size() <= 80
+        && data.vehicleType in ['pickup', 'lorry']
+        && data.departureDate is string && data.departureDate.size() == 10 && data.departureDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.departureWindow is string && data.departureWindow.size() >= 3 && data.departureWindow.size() <= 60
+        && data.capacityKg is number && data.capacityKg >= 100 && data.capacityKg <= 50000
+        && data.totalFreightCost is number && data.totalFreightCost > 0 && data.totalFreightCost <= 1000000
+        && data.reservedWeightKg is number && data.reservedWeightKg >= 0 && data.reservedWeightKg <= data.capacityKg
+        && data.memberCount is number && data.memberCount >= 0 && data.memberCount <= data.maxMembers
+        && data.maxMembers is number && data.maxMembers >= 2 && data.maxMembers <= 40
+        && data.status in ['open', 'locked', 'dispatched', 'completed', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPoolMember(data) {
+      return data.keys().hasAll([
+          'memberId', 'memberName', 'businessType', 'dropoffLandmark',
+          'pledgedWeightKg', 'produceSummary', 'estimatedShare', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'memberId', 'memberName', 'businessType', 'dropoffLandmark',
+          'pledgedWeightKg', 'produceSummary', 'estimatedShare', 'createdAt'
+        ])
+        && isValidId(data.memberId)
+        && data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 80
+        && data.businessType in ['household', 'restaurant', 'retailer', 'kiosk']
+        && data.dropoffLandmark is string && data.dropoffLandmark.size() >= 2 && data.dropoffLandmark.size() <= 160
+        && data.pledgedWeightKg is number && data.pledgedWeightKg >= 5 && data.pledgedWeightKg <= 20000
+        && data.produceSummary is string && data.produceSummary.size() >= 2 && data.produceSummary.size() <= 140
+        && data.estimatedShare is number && data.estimatedShare > 0 && data.estimatedShare <= 1000000
+        && data.createdAt is timestamp;
+    }
+
     function isFarmerHandoverPinValid(inc, ex) {
       return !('handoverPinHash' in ex)
         || (
@@ -486,6 +606,148 @@ service cloud.firestore {
         && incoming().userId == request.auth.uid
         && incoming().status == 'open'
         && incoming().createdAt == request.time;
+    }
+
+    match /subscriptions/{subscriptionId} {
+      allow get: if isValidId(subscriptionId) && isSignedIn() && existing().buyerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.buyerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(subscriptionId)
+        && isValidSubscription(incoming())
+        && incoming().buyerId == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(subscriptionId)
+        && isValidSubscription(incoming())
+        && existing().buyerId == request.auth.uid
+        && existing().status != 'cancelled'
+        && incoming().buyerId == existing().buyerId
+        && incoming().basketId == existing().basketId
+        && incoming().pricePerCycle == existing().pricePerCycle
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'frequency', 'deliveryDay', 'deliveryWindow', 'deliveryLandmark',
+          'nextDeliveryDate', 'status', 'updatedAt'
+        ]);
+    }
+
+    match /preOrders/{preOrderId} {
+      allow get: if isValidId(preOrderId) && isSignedIn() && (
+        existing().buyerId == request.auth.uid || existing().farmerId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        resource.data.buyerId == request.auth.uid || resource.data.farmerId == request.auth.uid
+      );
+      allow create: if isVerified() && isValidId(preOrderId)
+        && isValidPreOrder(incoming())
+        && incoming().buyerId == request.auth.uid
+        && incoming().status == 'reserved'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(preOrderId)
+        && isValidPreOrder(incoming())
+        && existing().status != 'converted'
+        && existing().status != 'cancelled'
+        && incoming().reservationCode == existing().reservationCode
+        && incoming().buyerId == existing().buyerId
+        && incoming().farmerId == existing().farmerId
+        && incoming().listingId == existing().listingId
+        && incoming().reservedQty == existing().reservedQty
+        && incoming().unitPrice == existing().unitPrice
+        && incoming().totalAmount == existing().totalAmount
+        && incoming().depositPct == existing().depositPct
+        && incoming().depositAmount == existing().depositAmount
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().farmerId == request.auth.uid
+            && incoming().status in ['confirmed_by_farmer', 'ready_for_pickup']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])
+          ) || (
+            existing().buyerId == request.auth.uid
+            && incoming().status in ['reserved', 'converted', 'cancelled']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveryLandmark', 'notes', 'updatedAt'])
+          )
+        );
+    }
+
+    match /freightPools/{poolId} {
+      allow get: if isValidId(poolId) && (
+        existing().status in ['open', 'locked', 'dispatched', 'completed']
+        || (isSignedIn() && existing().creatorId == request.auth.uid)
+      );
+      allow list: if resource.data.status in ['open', 'locked', 'dispatched', 'completed']
+        || (isSignedIn() && resource.data.creatorId == request.auth.uid);
+      allow create: if isVerified() && isValidId(poolId)
+        && isValidFreightPool(incoming())
+        && incoming().creatorId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(poolId)
+        && isValidFreightPool(incoming())
+        && existing().status != 'completed'
+        && existing().status != 'cancelled'
+        && incoming().poolCode == existing().poolCode
+        && incoming().creatorId == existing().creatorId
+        && incoming().originHubId == existing().originHubId
+        && incoming().originHubName == existing().originHubName
+        && incoming().destinationZone == existing().destinationZone
+        && incoming().vehicleType == existing().vehicleType
+        && incoming().capacityKg == existing().capacityKg
+        && incoming().totalFreightCost == existing().totalFreightCost
+        && incoming().maxMembers == existing().maxMembers
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().creatorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'departureDate', 'departureWindow', 'updatedAt'])
+          ) || (
+            existing().status == 'open'
+            && incoming().reservedWeightKg > existing().reservedWeightKg
+            && incoming().reservedWeightKg <= existing().capacityKg
+            && incoming().memberCount == existing().memberCount + 1
+            && incoming().memberCount <= existing().maxMembers
+            && incoming().diff(existing()).affectedKeys().hasOnly(['reservedWeightKg', 'memberCount', 'updatedAt'])
+            && !exists(/databases/$(database)/documents/freightPools/$(poolId)/members/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/freightPools/$(poolId)/members/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/freightPools/$(poolId)/members/$(request.auth.uid)).data.memberId == request.auth.uid
+          ) || (
+            existing().status == 'open'
+            && incoming().reservedWeightKg < existing().reservedWeightKg
+            && incoming().reservedWeightKg >= 0
+            && incoming().memberCount == existing().memberCount - 1
+            && incoming().memberCount >= 0
+            && incoming().diff(existing()).affectedKeys().hasOnly(['reservedWeightKg', 'memberCount', 'updatedAt'])
+            && exists(/databases/$(database)/documents/freightPools/$(poolId)/members/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/freightPools/$(poolId)/members/$(request.auth.uid))
+          )
+        );
+
+      match /members/{memberId} {
+        allow get: if isValidId(poolId) && isValidId(memberId) && isSignedIn() && (
+          existing().memberId == request.auth.uid
+          || get(/databases/$(database)/documents/freightPools/$(poolId)).data.creatorId == request.auth.uid
+        );
+        allow list: if isValidId(poolId) && isSignedIn() && (
+          resource.data.memberId == request.auth.uid
+          || get(/databases/$(database)/documents/freightPools/$(poolId)).data.creatorId == request.auth.uid
+        );
+        allow create: if isVerified() && isValidId(poolId) && isValidId(memberId)
+          && memberId == request.auth.uid
+          && isValidPoolMember(incoming())
+          && incoming().memberId == request.auth.uid
+          && incoming().createdAt == request.time
+          && get(/databases/$(database)/documents/freightPools/$(poolId)).data.status == 'open'
+          && getAfter(/databases/$(database)/documents/freightPools/$(poolId)).data.memberCount
+             == get(/databases/$(database)/documents/freightPools/$(poolId)).data.memberCount + 1;
+        allow delete: if isVerified() && isValidId(poolId) && isValidId(memberId)
+          && existing().memberId == request.auth.uid
+          && get(/databases/$(database)/documents/freightPools/$(poolId)).data.status == 'open';
+      }
     }
   }
 }

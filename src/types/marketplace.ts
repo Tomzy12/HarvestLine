@@ -415,3 +415,104 @@ export interface QueuedOfflineOrder {
   agreementVersion?: string;
   buyerAgreementAccepted?: boolean;
 }
+
+// --- Feature 3: Recurring Baskets & Harvest Pre-Orders ---
+
+export type SubscriptionAudience = 'household' | 'restaurant_hotel' | 'office';
+export type SubscriptionFrequency = 'weekly' | 'biweekly' | 'monthly';
+export type SubscriptionStatus = 'active' | 'paused' | 'cancelled';
+
+export interface BasketSubscription {
+  id: string;
+  buyerId: string;
+  buyerName: string;
+  basketId: string;
+  basketTitle: string;
+  summaryText: string;
+  audienceType: SubscriptionAudience;
+  frequency: SubscriptionFrequency;
+  deliveryDay: string;
+  deliveryWindow: string;
+  deliveryMode: DeliveryMode;
+  deliveryLandmark: string;
+  pricePerCycle: number;
+  status: SubscriptionStatus;
+  nextDeliveryDate: string; // YYYY-MM-DD
+  paymentMethod: PaymentMethod;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+  isStarterSample?: boolean;
+}
+
+export type PreOrderStatus =
+  | 'reserved'
+  | 'confirmed_by_farmer'
+  | 'ready_for_pickup'
+  | 'converted'
+  | 'cancelled';
+
+export interface HarvestPreOrder {
+  id: string;
+  reservationCode: string;
+  buyerId: string;
+  buyerName: string;
+  farmerId: string;
+  farmName: string;
+  listingId: string;
+  produceTitle: string;
+  unit: ProduceUnit;
+  reservedQty: number;
+  unitPrice: number;
+  totalAmount: number;
+  targetHarvestDate: string; // YYYY-MM-DD
+  deliveryMode: DeliveryMode;
+  deliveryLandmark: string;
+  depositPct: 10 | 20 | 30;
+  depositAmount: number;
+  status: PreOrderStatus;
+  notes?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+// --- Feature 4: Group Buying & Shared Freight Pooling ---
+
+export type PoolVehicleType = 'pickup' | 'lorry';
+export type PoolMemberBusinessType = 'household' | 'restaurant' | 'retailer' | 'kiosk';
+export type FreightPoolStatus = 'open' | 'locked' | 'dispatched' | 'completed' | 'cancelled';
+
+export interface FreightPool {
+  id: string;
+  poolCode: string;
+  creatorId: string;
+  creatorName: string;
+  originHubId: string;
+  originHubName: string;
+  destinationZone: string;
+  vehicleType: PoolVehicleType;
+  departureDate: string; // YYYY-MM-DD
+  departureWindow: string;
+  capacityKg: number;
+  totalFreightCost: number; // USD base
+  reservedWeightKg: number;
+  memberCount: number;
+  maxMembers: number;
+  status: FreightPoolStatus;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+  isStarterSample?: boolean;
+}
+
+export interface FreightPoolMember {
+  id: string;
+  poolId: string;
+  memberId: string;
+  memberName: string;
+  businessType: PoolMemberBusinessType;
+  dropoffLandmark: string;
+  pledgedWeightKg: number;
+  produceSummary: string;
+  estimatedShare: number; // USD base
+  createdAtMs?: number;
+}
+

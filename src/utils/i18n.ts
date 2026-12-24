@@ -24,6 +24,7 @@ export const TRANSLATIONS = {
     // Top bar & Navigation
     navMarket: 'Market',
     navPrices: 'Prices',
+    navPlans: 'Plans & Pools',
     navBuy: 'Buy Produce',
     navOrders: 'Orders',
     navSms: 'SMS Desk',
@@ -47,6 +48,7 @@ export const TRANSLATIONS = {
     liteOff: 'Switch to Low-Bandwidth Mode',
     trackOrder: 'Track Order',
     marketPrices: 'Market Prices',
+    plansAndPools: 'Plans & Pools',
     setRoute: 'Set Route (From → To)',
     installApp: 'Install App',
     installIOS: 'Install on iPhone',
@@ -135,12 +137,29 @@ export const TRANSLATIONS = {
     footerAssistant: 'Assistant',
     footerSms: 'SMS Shortcodes',
     footerPrices: 'Market Prices',
+    footerPlans: 'Plans & Pools',
     footerBuy: 'Buy Produce',
     footerSell: 'Farmer Portal',
     footerReturns: 'Return Policy',
     footerTerms: 'Terms of Use',
     footerPrivacy: 'Privacy Policy',
     rightsReserved: 'All rights reserved.',
+
+    // Plans & Freight Pools
+    plansKicker: 'Recurring Deliveries · Guaranteed Farm Offtake · Shared Freight',
+    plansTitle: 'Subscriptions, Pre-Orders & Shared Freight Pools',
+    plansSubtitle:
+      'Set up weekly produce or fish deliveries for homes and hotels, reserve upcoming harvests before picking, or pool pickup and lorry space from any Kenyan hub to split delivery fees.',
+    tabRecurring: 'Recurring & Pre-Orders',
+    tabPools: 'Shared Freight Pools',
+    subscribeBtn: 'Subscribe Plan',
+    reserveHarvestBtn: 'Reserve Harvest',
+    joinPoolBtn: 'Join Pool & Split Fee',
+    createPoolBtn: 'Start Freight Pool',
+    leavePoolBtn: 'Leave Pool',
+    activeSubsTitle: 'My Recurring Basket Plans',
+    myPreOrdersTitle: 'My Pre-Orders & Farmer Reservations',
+    openPoolsTitle: 'Open Hub Pickup & Lorry Pools',
 
     // Order statuses
     statusPending: 'Pending Confirmation',
@@ -155,6 +174,7 @@ export const TRANSLATIONS = {
     // Top bar & Navigation
     navMarket: 'Soko',
     navPrices: 'Bei',
+    navPlans: 'Mipango & Mizigo',
     navBuy: 'Nunua',
     navOrders: 'Oda',
     navSms: 'SMS',
@@ -178,6 +198,7 @@ export const TRANSLATIONS = {
     liteOff: 'Washa Hali ya Data Chini',
     trackOrder: 'Fuatilia Oda',
     marketPrices: 'Bei za Soko',
+    plansAndPools: 'Mipango & Mizigo',
     setRoute: 'Weka Njia (Toka → Hadi)',
     installApp: 'Pakua App',
     installIOS: 'Weka kwenye iPhone',
@@ -266,12 +287,29 @@ export const TRANSLATIONS = {
     footerAssistant: 'Msaidizi',
     footerSms: 'Nambari za SMS',
     footerPrices: 'Bei za Soko',
+    footerPlans: 'Mipango & Mizigo',
     footerBuy: 'Nunua Mazao',
     footerSell: 'Ukurasa wa Mkulima',
     footerReturns: 'Sera ya Kurudisha',
     footerTerms: 'Masharti',
     footerPrivacy: 'Faragha',
     rightsReserved: 'Haki zote zimehifadhiwa.',
+
+    // Plans & Freight Pools
+    plansKicker: 'Vikapu vya Kila Wiki · Agizo la Mapema · Usafiri wa Pamoja',
+    plansTitle: 'Mipango ya Vikapu, Oda za Mapema & Mizigo ya Pamoja',
+    plansSubtitle:
+      'Panga uwasilishaji wa mazao au samaki kila wiki kwa nyumba na hoteli, weka nafasi ya mavuno kabla ya kuvunwa, au unganisha mzigo kwenye pickup/lori kutoka vituo vya Kenya kugawana nauli.',
+    tabRecurring: 'Vikapu & Oda za Mapema',
+    tabPools: 'Mizigo ya Pamoja',
+    subscribeBtn: 'Jiandikishe Mpango',
+    reserveHarvestBtn: 'Weka Nafasi ya Mavuno',
+    joinPoolBtn: 'Jiunge & Gawana Nauli',
+    createPoolBtn: 'Anzisha Mzigo wa Pamoja',
+    leavePoolBtn: 'Ondoka kwenye Mzigo',
+    activeSubsTitle: 'Mipango Yangu ya Vikapu',
+    myPreOrdersTitle: 'Oda Zangu za Mapema & za Shamba',
+    openPoolsTitle: 'Mizigo ya Pamoja Iliyo Wazi',
 
     // Order statuses
     statusPending: 'Inasubiri Uthibitisho',
