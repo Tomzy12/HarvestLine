@@ -10,6 +10,7 @@ import {
   Scale,
   Sprout,
 } from 'lucide-react';
+import { formatFriendlyErrorMessage } from '../firebase';
 import type {
   FarmLedgerEntry,
   LedgerEntryType,
@@ -254,7 +255,7 @@ export const FarmLedgerPanel: React.FC<FarmLedgerPanelProps> = ({
       setNotice('Ledger entry saved to your private account.');
       window.setTimeout(() => setNotice(''), 3500);
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : 'Unable to save ledger entry.');
+      setErrMsg(formatFriendlyErrorMessage(err, 'Unable to save ledger entry.'));
     } finally {
       setSubmitting(false);
     }

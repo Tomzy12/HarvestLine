@@ -67,6 +67,8 @@ export function handleFirestoreError(
 ): never {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
+    operationType,
+    path,
     authInfo: {
       userId: auth.currentUser?.uid,
       email: auth.currentUser?.email,
@@ -79,8 +81,6 @@ export function handleFirestoreError(
           email: provider.email,
         })) || [],
     },
-    operationType,
-    path,
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
@@ -92,17 +92,27 @@ export function formatFriendlyErrorMessage(
 ): string {
   const raw = error instanceof Error ? error.message : String(error ?? '');
   let inner = raw;
+  let opContext = '';
   try {
-    const parsed = JSON.parse(raw) as { error?: unknown };
+    const parsed = JSON.parse(raw) as {
+      error?: unknown;
+      operationType?: unknown;
+      path?: unknown;
+    };
     if (parsed && typeof parsed.error === 'string' && parsed.error.trim()) {
       inner = parsed.error.trim();
+    }
+    const op = typeof parsed?.operationType === 'string' ? parsed.operationType : '';
+    const p = typeof parsed?.path === 'string' ? parsed.path : '';
+    if (op || p) {
+      opContext = ` (${[op, p].filter(Boolean).join(' ')})`;
     }
   } catch {
     // Not a JSON-wrapped Firestore error
   }
   const lower = inner.toLowerCase();
   if (lower.includes('missing or insufficient permissions') || lower.includes('permission-denied')) {
-    return 'You do not have permission to complete this action on this order. Make sure you are signed in with the right account and refresh the page.';
+    return `You do not have permission to complete this action${opContext}. Make sure you are signed in with the right account and refresh the page.`;
   }
   if (
     lower.includes('client is offline') ||
@@ -110,12 +120,12 @@ export function formatFriendlyErrorMessage(
     lower.includes('network-request-failed') ||
     lower.includes('unavailable')
   ) {
-    return 'Connection lost while contacting the server. Check your internet signal and try again.';
+    return `Connection lost while contacting the server${opContext}. Check your internet signal and try again.`;
   }
   if (lower.includes('no document to update') || lower.includes('not-found')) {
-    return 'This record could not be found on the server. Refresh the page and try again.';
+    return `This record could not be found on the server${opContext}. Refresh the page and try again.`;
   }
-  return inner || fallback;
+  return `${inner || fallback}${opContext}`;
 }
 
 async function testConnection(): Promise<void> {

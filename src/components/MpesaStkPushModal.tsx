@@ -11,6 +11,7 @@ import {
 import type { ProduceOrder } from '../types/marketplace';
 import { convertUsdToCurrency, USD_TO_KES_RATE } from '../utils/currency';
 import { useLanguage } from '../context/LanguageContext';
+import { formatFriendlyErrorMessage } from '../firebase';
 
 interface MpesaStkPushModalProps {
   order: ProduceOrder | null;
@@ -105,11 +106,12 @@ export const MpesaStkPushModal: React.FC<MpesaStkPushModalProps> = ({
     } catch (err) {
       setPhase('error');
       setStatusMessage(
-        err instanceof Error
-          ? err.message
-          : isSw
+        formatFriendlyErrorMessage(
+          err,
+          isSw
             ? 'Imeshindwa kusasisha hali ya escrow.'
             : 'Payment succeeded but failed to update order escrow status.'
+        )
       );
     } finally {
       setSavingEscrow(false);

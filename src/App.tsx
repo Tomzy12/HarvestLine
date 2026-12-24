@@ -1894,15 +1894,19 @@ export default function App() {
     const orderCode = generateOrderCode();
     const handoverPin = generateHandoverPin();
     const handoverPinHash = await computeHandoverPinHash(handoverPin, orderCode);
-    const boundedItems = payload.items.slice(0, BLUEPRINT_LIMITS.maxOrderItems).map((c) => ({
-      listingId: c.listing.id,
-      title: c.listing.title.trim().slice(0, BLUEPRINT_LIMITS.maxTitleLength),
-      unit: c.listing.unit,
-      quantity: Math.max(1, Math.min(100000, Number.isFinite(c.quantity) ? c.quantity : 1)),
-      unitPrice: Number.isFinite(c.listing.pricePerUnit) && c.listing.pricePerUnit > 0
-        ? c.listing.pricePerUnit
-        : 0.01,
-    }));
+    const boundedItems = payload.items.slice(0, BLUEPRINT_LIMITS.maxOrderItems).map((c) => {
+      const cleanTitle = c.listing.title.trim().slice(0, BLUEPRINT_LIMITS.maxTitleLength);
+      return {
+        listingId: c.listing.id,
+        title: cleanTitle.length >= 2 ? cleanTitle : 'Produce Item',
+        unit: c.listing.unit,
+        quantity: Math.max(1, Math.min(100000, Number.isFinite(c.quantity) ? c.quantity : 1)),
+        unitPrice:
+          Number.isFinite(c.listing.pricePerUnit) && c.listing.pricePerUnit > 0
+            ? c.listing.pricePerUnit
+            : 0.01,
+      };
+    });
     if (boundedItems.length === 0) {
       throw new Error('Your cart is empty. Add at least one item before checking out.');
     }
@@ -1921,9 +1925,10 @@ export default function App() {
       .map((i) => `${i.quantity} ${i.unit} ${i.title}`)
       .join(', ')
       .slice(0, BLUEPRINT_LIMITS.maxSummaryLength);
-    const safeBuyerName = (payload.buyerName || 'Marketplace Buyer')
-      .trim()
-      .slice(0, BLUEPRINT_LIMITS.maxNameLength) || 'Marketplace Buyer';
+    const safeBuyerName =
+      (payload.buyerName || 'Marketplace Buyer')
+        .trim()
+        .slice(0, BLUEPRINT_LIMITS.maxNameLength) || 'Marketplace Buyer';
     const safeFarmName = (payload.farmName || 'Direct Farm')
       .trim()
       .slice(0, BLUEPRINT_LIMITS.maxFarmNameLength);
@@ -1934,102 +1939,105 @@ export default function App() {
       throw new Error('Enter a valid delivery landmark or street address (at least 2 characters).');
     }
 
+    const orderDocData = {
+      orderCode,
+      buyerId: payload.buyerId,
+      buyerName: safeBuyerName,
+      farmerId: payload.farmerId,
+      farmName: safeFarmName.length >= 2 ? safeFarmName : 'Direct Farm',
+      items: boundedItems,
+      summaryText: summaryText.length >= 3 ? summaryText : `${boundedItems.length} item order`,
+      totalAmount,
+      deliveryMode: payload.deliveryMode,
+      deliveryLandmark: safeLandmark,
+      ...(payload.aggregationHubId &&
+      BLUEPRINT_LIMITS.idPattern.test(payload.aggregationHubId)
+        ? {
+            aggregationHubId: payload.aggregationHubId.slice(
+              0,
+              BLUEPRINT_LIMITS.maxHubIdLength
+            ),
+          }
+        : {}),
+      ...(payload.aggregationHubName && payload.aggregationHubName.trim().length >= 2
+        ? {
+            aggregationHubName: payload.aggregationHubName
+              .trim()
+              .slice(0, BLUEPRINT_LIMITS.maxHubNameLength),
+          }
+        : {}),
+      ...(payload.pickupPointNote && payload.pickupPointNote.trim()
+        ? {
+            pickupPointNote: payload.pickupPointNote
+              .trim()
+              .slice(0, BLUEPRINT_LIMITS.maxPickupPointNoteLength),
+          }
+        : {}),
+      ...(payload.deliveryVehicle ? { deliveryVehicle: payload.deliveryVehicle } : {}),
+      ...(typeof payload.deliveryDistanceKm === 'number' &&
+      Number.isFinite(payload.deliveryDistanceKm) &&
+      payload.deliveryDistanceKm >= 0 &&
+      payload.deliveryDistanceKm <= 5000
+        ? { deliveryDistanceKm: Number(payload.deliveryDistanceKm.toFixed(1)) }
+        : {}),
+      ...(typeof payload.deliveryWeightKg === 'number' &&
+      Number.isFinite(payload.deliveryWeightKg) &&
+      payload.deliveryWeightKg >= 0 &&
+      payload.deliveryWeightKg <= 100000
+        ? { deliveryWeightKg: Number(payload.deliveryWeightKg.toFixed(1)) }
+        : {}),
+      ...(riderFee > 0 ? { deliveryFee: riderFee } : {}),
+      ...(payload.assignedRiderName && payload.assignedRiderName.trim()
+        ? { assignedRiderName: payload.assignedRiderName.trim().slice(0, 80) }
+        : {}),
+      ...(payload.assignedRiderVehiclePlate && payload.assignedRiderVehiclePlate.trim()
+        ? {
+            assignedRiderVehiclePlate: payload.assignedRiderVehiclePlate
+              .trim()
+              .slice(0, 24),
+          }
+        : {}),
+      ...(payload.assignedRiderPhone &&
+      BLUEPRINT_LIMITS.phonePattern.test(payload.assignedRiderPhone.trim())
+        ? { assignedRiderPhone: payload.assignedRiderPhone.trim().slice(0, 24) }
+        : {}),
+      paymentMethod: payload.paymentMethod,
+      paymentStatus: payload.paymentStatus,
+      ...(payload.paymentReference && payload.paymentReference.trim()
+        ? {
+            paymentReference: payload.paymentReference
+              .trim()
+              .slice(0, BLUEPRINT_LIMITS.maxPaymentRefLength),
+          }
+        : {}),
+      ...(payload.payerHint && payload.payerHint.trim()
+        ? { payerHint: payload.payerHint.trim().slice(0, BLUEPRINT_LIMITS.maxPayerHintLength) }
+        : {}),
+      channel: payload.channel,
+      status: 'pending' as const,
+      handoverPinHash,
+      agreementTier:
+        payload.agreementTier || getAgreementTierForCart(payload.items),
+      agreementVersion: payload.agreementVersion || AGREEMENT_VERSION,
+      buyerAgreementAccepted: payload.buyerAgreementAccepted ?? true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    const secretDocData = {
+      buyerId: payload.buyerId,
+      pin: handoverPin,
+      createdAt: serverTimestamp(),
+    };
+
     try {
-      const batch = writeBatch(db);
       const orderRef = doc(collection(db, 'orders'));
       const secretRef = doc(db, 'orders', orderRef.id, 'buyerSecrets', 'pin');
+      const batch = writeBatch(db);
+      batch.set(orderRef, orderDocData);
+      batch.set(secretRef, secretDocData);
 
-      batch.set(orderRef, {
-        orderCode,
-        buyerId: payload.buyerId,
-        buyerName: safeBuyerName,
-        farmerId: payload.farmerId,
-        farmName: safeFarmName.length >= 2 ? safeFarmName : 'Direct Farm',
-        items: boundedItems,
-        summaryText: summaryText.length >= 3 ? summaryText : `${boundedItems.length} item order`,
-        totalAmount,
-        deliveryMode: payload.deliveryMode,
-        deliveryLandmark: safeLandmark,
-        ...(payload.aggregationHubId &&
-        BLUEPRINT_LIMITS.idPattern.test(payload.aggregationHubId)
-          ? {
-              aggregationHubId: payload.aggregationHubId.slice(
-                0,
-                BLUEPRINT_LIMITS.maxHubIdLength
-              ),
-            }
-          : {}),
-        ...(payload.aggregationHubName && payload.aggregationHubName.trim().length >= 2
-          ? {
-              aggregationHubName: payload.aggregationHubName
-                .trim()
-                .slice(0, BLUEPRINT_LIMITS.maxHubNameLength),
-            }
-          : {}),
-        ...(payload.pickupPointNote && payload.pickupPointNote.trim()
-          ? {
-              pickupPointNote: payload.pickupPointNote
-                .trim()
-                .slice(0, BLUEPRINT_LIMITS.maxPickupPointNoteLength),
-            }
-          : {}),
-        ...(payload.deliveryVehicle ? { deliveryVehicle: payload.deliveryVehicle } : {}),
-        ...(typeof payload.deliveryDistanceKm === 'number' &&
-        Number.isFinite(payload.deliveryDistanceKm) &&
-        payload.deliveryDistanceKm >= 0 &&
-        payload.deliveryDistanceKm <= 5000
-          ? { deliveryDistanceKm: Number(payload.deliveryDistanceKm.toFixed(1)) }
-          : {}),
-        ...(typeof payload.deliveryWeightKg === 'number' &&
-        Number.isFinite(payload.deliveryWeightKg) &&
-        payload.deliveryWeightKg >= 0 &&
-        payload.deliveryWeightKg <= 100000
-          ? { deliveryWeightKg: Number(payload.deliveryWeightKg.toFixed(1)) }
-          : {}),
-        ...(riderFee > 0 ? { deliveryFee: riderFee } : {}),
-        ...(payload.assignedRiderName && payload.assignedRiderName.trim()
-          ? { assignedRiderName: payload.assignedRiderName.trim().slice(0, 80) }
-          : {}),
-        ...(payload.assignedRiderVehiclePlate && payload.assignedRiderVehiclePlate.trim()
-          ? {
-              assignedRiderVehiclePlate: payload.assignedRiderVehiclePlate
-                .trim()
-                .slice(0, 24),
-            }
-          : {}),
-        ...(payload.assignedRiderPhone &&
-        BLUEPRINT_LIMITS.phonePattern.test(payload.assignedRiderPhone.trim())
-          ? { assignedRiderPhone: payload.assignedRiderPhone.trim().slice(0, 24) }
-          : {}),
-        paymentMethod: payload.paymentMethod,
-        paymentStatus: payload.paymentStatus,
-        ...(payload.paymentReference && payload.paymentReference.trim()
-          ? {
-              paymentReference: payload.paymentReference
-                .trim()
-                .slice(0, BLUEPRINT_LIMITS.maxPaymentRefLength),
-            }
-          : {}),
-        ...(payload.payerHint && payload.payerHint.trim()
-          ? { payerHint: payload.payerHint.trim().slice(0, BLUEPRINT_LIMITS.maxPayerHintLength) }
-          : {}),
-        channel: payload.channel,
-        status: 'pending',
-        handoverPinHash,
-        agreementTier:
-          payload.agreementTier || getAgreementTierForCart(payload.items),
-        agreementVersion: payload.agreementVersion || AGREEMENT_VERSION,
-        buyerAgreementAccepted: payload.buyerAgreementAccepted ?? true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
-      batch.set(secretRef, {
-        buyerId: payload.buyerId,
-        pin: handoverPin,
-        createdAt: serverTimestamp(),
-      });
-
+      const stockUpdates: Array<{ listingId: string; nextQty: number }> = [];
       for (const entry of payload.items) {
         if (entry.listing.isStarterFallback) continue;
         if (!BLUEPRINT_LIMITS.idPattern.test(entry.listing.id)) continue;
@@ -2047,7 +2055,10 @@ export default function App() {
                 `"${entry.listing.title}" is no longer active. Remove it from your cart and try again.`
               );
             }
-            if (typeof liveData.availableQty === 'number' && Number.isFinite(liveData.availableQty)) {
+            if (
+              typeof liveData.availableQty === 'number' &&
+              Number.isFinite(liveData.availableQty)
+            ) {
               liveQty = liveData.availableQty;
               canUpdateStock = liveQty > 0;
             }
@@ -2056,12 +2067,12 @@ export default function App() {
           if (stockErr instanceof Error && stockErr.message.includes('no longer active')) {
             throw stockErr;
           }
-          // Proceed with cached qty only if reading listing failed transiently
           canUpdateStock = entry.listing.availableQty > 0;
         }
         if (canUpdateStock) {
           const nextQty = Math.max(0, liveQty - entry.quantity);
           if (nextQty < liveQty) {
+            stockUpdates.push({ listingId: entry.listing.id, nextQty });
             batch.update(listingRef, {
               availableQty: nextQty,
               lastOrderId: orderRef.id,
@@ -2071,12 +2082,49 @@ export default function App() {
         }
       }
 
-      await batch.commit();
+      try {
+        await batch.commit();
+      } catch (batchErr) {
+        const msg =
+          batchErr instanceof Error ? batchErr.message.toLowerCase() : String(batchErr).toLowerCase();
+        if (stockUpdates.length > 0 && msg.includes('insufficient permissions')) {
+          console.warn(
+            'Order+listing batch denied; retrying order+buyerSecret without legacy listing stock update:',
+            stockUpdates.map((u) => u.listingId)
+          );
+          const fallbackOrderRef = doc(collection(db, 'orders'));
+          const fallbackSecretRef = doc(
+            db,
+            'orders',
+            fallbackOrderRef.id,
+            'buyerSecrets',
+            'pin'
+          );
+          const fallbackBatch = writeBatch(db);
+          fallbackBatch.set(fallbackOrderRef, orderDocData);
+          fallbackBatch.set(fallbackSecretRef, secretDocData);
+          try {
+            await fallbackBatch.commit();
+          } catch (orderOnlyErr) {
+            handleFirestoreError(
+              orderOnlyErr,
+              OperationType.CREATE,
+              'orders / buyerSecrets'
+            );
+          }
+        } else {
+          throw batchErr;
+        }
+      }
+
       saveLocalHandoverPin(orderCode, handoverPin);
       applyStarterStockDeductions(payload.items);
       return orderCode;
     } catch (error) {
       if (error instanceof Error && error.message.includes('no longer active')) {
+        throw error;
+      }
+      if (error instanceof Error && error.message.includes('"operationType"')) {
         throw error;
       }
       handleFirestoreError(error, OperationType.CREATE, 'orders');

@@ -13,6 +13,7 @@ import {
   QrCode,
   ExternalLink,
 } from 'lucide-react';
+import { formatFriendlyErrorMessage } from '../firebase';
 import {
   BLUEPRINT_LIMITS,
   PRODUCE_CATEGORIES,
@@ -264,7 +265,7 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
       setFormMsg('Published live! Your listing now appears at the top of Marketplace, Buy Produce, and your Inventory below.');
     } catch (err) {
       setFormIsError(true);
-      setFormMsg(err instanceof Error ? err.message : 'Unable to publish harvest.');
+      setFormMsg(formatFriendlyErrorMessage(err, 'Unable to publish harvest.'));
     } finally {
       setSubmitting(false);
     }

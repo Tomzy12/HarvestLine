@@ -12,6 +12,7 @@ import {
   X,
   Lock,
 } from 'lucide-react';
+import { formatFriendlyErrorMessage } from '../firebase';
 import type {
   AlertHubKey,
   FeedHubKey,
@@ -182,7 +183,7 @@ export const PriceAlertsAndFeedsPanel: React.FC<PriceAlertsAndFeedsPanelProps> =
       setNotice(`Price alert created for ${bm.name}.`);
       window.setTimeout(() => setNotice(''), 3500);
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : 'Unable to save price alert.');
+      setErrMsg(formatFriendlyErrorMessage(err, 'Unable to save price alert.'));
     } finally {
       setSavingAlert(false);
     }
@@ -231,7 +232,7 @@ export const PriceAlertsAndFeedsPanel: React.FC<PriceAlertsAndFeedsPanelProps> =
       setNotice(`Morning price report posted for ${hub.shortLabel} (${bm.name}).`);
       window.setTimeout(() => setNotice(''), 4000);
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : 'Unable to post morning hub price.');
+      setErrMsg(formatFriendlyErrorMessage(err, 'Unable to post morning hub price.'));
     } finally {
       setPostingFeed(false);
     }
