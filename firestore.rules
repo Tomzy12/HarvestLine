@@ -562,6 +562,11 @@ service cloud.firestore {
             ])
           ) || (
             existing().farmerId == request.auth.uid
+            && incoming().paymentStatus == 'paid'
+            && (!('escrowStatus' in existing()) || existing().escrowStatus != 'held')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'updatedAt'])
+          ) || (
+            existing().farmerId == request.auth.uid
             && incoming().sellerAgreementAccepted == true
             && incoming().diff(existing()).affectedKeys().hasOnly(['sellerAgreementAccepted', 'updatedAt'])
           ) || (

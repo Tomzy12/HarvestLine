@@ -86,6 +86,38 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function formatFriendlyErrorMessage(
+  error: unknown,
+  fallback = 'Something went wrong. Please retry.'
+): string {
+  const raw = error instanceof Error ? error.message : String(error ?? '');
+  let inner = raw;
+  try {
+    const parsed = JSON.parse(raw) as { error?: unknown };
+    if (parsed && typeof parsed.error === 'string' && parsed.error.trim()) {
+      inner = parsed.error.trim();
+    }
+  } catch {
+    // Not a JSON-wrapped Firestore error
+  }
+  const lower = inner.toLowerCase();
+  if (lower.includes('missing or insufficient permissions') || lower.includes('permission-denied')) {
+    return 'You do not have permission to complete this action on this order. Make sure you are signed in with the right account and refresh the page.';
+  }
+  if (
+    lower.includes('client is offline') ||
+    lower.includes('could not reach cloud firestore') ||
+    lower.includes('network-request-failed') ||
+    lower.includes('unavailable')
+  ) {
+    return 'Connection lost while contacting the server. Check your internet signal and try again.';
+  }
+  if (lower.includes('no document to update') || lower.includes('not-found')) {
+    return 'This record could not be found on the server. Refresh the page and try again.';
+  }
+  return inner || fallback;
+}
+
 async function testConnection(): Promise<void> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));

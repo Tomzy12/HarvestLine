@@ -1896,21 +1896,43 @@ export default function App() {
     const handoverPinHash = await computeHandoverPinHash(handoverPin, orderCode);
     const boundedItems = payload.items.slice(0, BLUEPRINT_LIMITS.maxOrderItems).map((c) => ({
       listingId: c.listing.id,
-      title: c.listing.title.slice(0, BLUEPRINT_LIMITS.maxTitleLength),
+      title: c.listing.title.trim().slice(0, BLUEPRINT_LIMITS.maxTitleLength),
       unit: c.listing.unit,
-      quantity: c.quantity,
-      unitPrice: c.listing.pricePerUnit,
+      quantity: Math.max(1, Math.min(100000, Number.isFinite(c.quantity) ? c.quantity : 1)),
+      unitPrice: Number.isFinite(c.listing.pricePerUnit) && c.listing.pricePerUnit > 0
+        ? c.listing.pricePerUnit
+        : 0.01,
     }));
+    if (boundedItems.length === 0) {
+      throw new Error('Your cart is empty. Add at least one item before checking out.');
+    }
     const itemsSubtotal = boundedItems.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
     const riderFee =
-      typeof payload.deliveryFee === 'number' && payload.deliveryFee > 0
-        ? payload.deliveryFee
+      typeof payload.deliveryFee === 'number' &&
+      Number.isFinite(payload.deliveryFee) &&
+      payload.deliveryFee > 0
+        ? Math.min(1000000, Number(payload.deliveryFee.toFixed(2)))
         : 0;
     const totalAmount = Number((itemsSubtotal + riderFee).toFixed(2));
+    if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+      throw new Error('Order total must be greater than zero. Check item quantities and try again.');
+    }
     const summaryText = boundedItems
       .map((i) => `${i.quantity} ${i.unit} ${i.title}`)
       .join(', ')
       .slice(0, BLUEPRINT_LIMITS.maxSummaryLength);
+    const safeBuyerName = (payload.buyerName || 'Marketplace Buyer')
+      .trim()
+      .slice(0, BLUEPRINT_LIMITS.maxNameLength) || 'Marketplace Buyer';
+    const safeFarmName = (payload.farmName || 'Direct Farm')
+      .trim()
+      .slice(0, BLUEPRINT_LIMITS.maxFarmNameLength);
+    const safeLandmark = payload.deliveryLandmark
+      .trim()
+      .slice(0, BLUEPRINT_LIMITS.maxLandmarkLength);
+    if (safeLandmark.length < 2) {
+      throw new Error('Enter a valid delivery landmark or street address (at least 2 characters).');
+    }
 
     try {
       const batch = writeBatch(db);
@@ -1920,17 +1942,14 @@ export default function App() {
       batch.set(orderRef, {
         orderCode,
         buyerId: payload.buyerId,
-        buyerName: payload.buyerName.slice(0, BLUEPRINT_LIMITS.maxNameLength),
+        buyerName: safeBuyerName,
         farmerId: payload.farmerId,
-        farmName: payload.farmName.slice(0, BLUEPRINT_LIMITS.maxFarmNameLength),
+        farmName: safeFarmName.length >= 2 ? safeFarmName : 'Direct Farm',
         items: boundedItems,
-        summaryText,
+        summaryText: summaryText.length >= 3 ? summaryText : `${boundedItems.length} item order`,
         totalAmount,
         deliveryMode: payload.deliveryMode,
-        deliveryLandmark: payload.deliveryLandmark.slice(
-          0,
-          BLUEPRINT_LIMITS.maxLandmarkLength
-        ),
+        deliveryLandmark: safeLandmark,
         ...(payload.aggregationHubId &&
         BLUEPRINT_LIMITS.idPattern.test(payload.aggregationHubId)
           ? {
@@ -1940,46 +1959,60 @@ export default function App() {
               ),
             }
           : {}),
-        ...(payload.aggregationHubName
+        ...(payload.aggregationHubName && payload.aggregationHubName.trim().length >= 2
           ? {
-              aggregationHubName: payload.aggregationHubName.slice(
-                0,
-                BLUEPRINT_LIMITS.maxHubNameLength
-              ),
+              aggregationHubName: payload.aggregationHubName
+                .trim()
+                .slice(0, BLUEPRINT_LIMITS.maxHubNameLength),
             }
           : {}),
-        ...(payload.pickupPointNote
+        ...(payload.pickupPointNote && payload.pickupPointNote.trim()
           ? {
-              pickupPointNote: payload.pickupPointNote.slice(
-                0,
-                BLUEPRINT_LIMITS.maxPickupPointNoteLength
-              ),
+              pickupPointNote: payload.pickupPointNote
+                .trim()
+                .slice(0, BLUEPRINT_LIMITS.maxPickupPointNoteLength),
             }
           : {}),
         ...(payload.deliveryVehicle ? { deliveryVehicle: payload.deliveryVehicle } : {}),
-        ...(typeof payload.deliveryDistanceKm === 'number'
-          ? { deliveryDistanceKm: payload.deliveryDistanceKm }
+        ...(typeof payload.deliveryDistanceKm === 'number' &&
+        Number.isFinite(payload.deliveryDistanceKm) &&
+        payload.deliveryDistanceKm >= 0 &&
+        payload.deliveryDistanceKm <= 5000
+          ? { deliveryDistanceKm: Number(payload.deliveryDistanceKm.toFixed(1)) }
           : {}),
-        ...(typeof payload.deliveryWeightKg === 'number'
-          ? { deliveryWeightKg: payload.deliveryWeightKg }
+        ...(typeof payload.deliveryWeightKg === 'number' &&
+        Number.isFinite(payload.deliveryWeightKg) &&
+        payload.deliveryWeightKg >= 0 &&
+        payload.deliveryWeightKg <= 100000
+          ? { deliveryWeightKg: Number(payload.deliveryWeightKg.toFixed(1)) }
           : {}),
-        ...(riderFee > 0 ? { deliveryFee: Number(riderFee.toFixed(2)) } : {}),
-        ...(payload.assignedRiderName
-          ? { assignedRiderName: payload.assignedRiderName.slice(0, 80) }
+        ...(riderFee > 0 ? { deliveryFee: riderFee } : {}),
+        ...(payload.assignedRiderName && payload.assignedRiderName.trim()
+          ? { assignedRiderName: payload.assignedRiderName.trim().slice(0, 80) }
           : {}),
-        ...(payload.assignedRiderVehiclePlate
-          ? { assignedRiderVehiclePlate: payload.assignedRiderVehiclePlate.slice(0, 24) }
+        ...(payload.assignedRiderVehiclePlate && payload.assignedRiderVehiclePlate.trim()
+          ? {
+              assignedRiderVehiclePlate: payload.assignedRiderVehiclePlate
+                .trim()
+                .slice(0, 24),
+            }
           : {}),
         ...(payload.assignedRiderPhone &&
-        BLUEPRINT_LIMITS.phonePattern.test(payload.assignedRiderPhone)
-          ? { assignedRiderPhone: payload.assignedRiderPhone.slice(0, 24) }
+        BLUEPRINT_LIMITS.phonePattern.test(payload.assignedRiderPhone.trim())
+          ? { assignedRiderPhone: payload.assignedRiderPhone.trim().slice(0, 24) }
           : {}),
         paymentMethod: payload.paymentMethod,
         paymentStatus: payload.paymentStatus,
-        ...(payload.paymentReference
-          ? { paymentReference: payload.paymentReference }
+        ...(payload.paymentReference && payload.paymentReference.trim()
+          ? {
+              paymentReference: payload.paymentReference
+                .trim()
+                .slice(0, BLUEPRINT_LIMITS.maxPaymentRefLength),
+            }
           : {}),
-        ...(payload.payerHint ? { payerHint: payload.payerHint } : {}),
+        ...(payload.payerHint && payload.payerHint.trim()
+          ? { payerHint: payload.payerHint.trim().slice(0, BLUEPRINT_LIMITS.maxPayerHintLength) }
+          : {}),
         channel: payload.channel,
         status: 'pending',
         handoverPinHash,
@@ -1999,13 +2032,42 @@ export default function App() {
 
       for (const entry of payload.items) {
         if (entry.listing.isStarterFallback) continue;
-        const nextQty = Math.max(0, entry.listing.availableQty - entry.quantity);
-        if (nextQty < entry.listing.availableQty) {
-          batch.update(doc(db, 'listings', entry.listing.id), {
-            availableQty: nextQty,
-            lastOrderId: orderRef.id,
-            updatedAt: serverTimestamp(),
-          });
+        if (!BLUEPRINT_LIMITS.idPattern.test(entry.listing.id)) continue;
+        const listingRef = doc(db, 'listings', entry.listing.id);
+        let liveQty = entry.listing.availableQty;
+        let canUpdateStock = liveQty > 0;
+        try {
+          const listingSnap = await getDoc(listingRef);
+          if (!listingSnap.exists()) {
+            canUpdateStock = false;
+          } else {
+            const liveData = listingSnap.data();
+            if (liveData.status !== 'active') {
+              throw new Error(
+                `"${entry.listing.title}" is no longer active. Remove it from your cart and try again.`
+              );
+            }
+            if (typeof liveData.availableQty === 'number' && Number.isFinite(liveData.availableQty)) {
+              liveQty = liveData.availableQty;
+              canUpdateStock = liveQty > 0;
+            }
+          }
+        } catch (stockErr) {
+          if (stockErr instanceof Error && stockErr.message.includes('no longer active')) {
+            throw stockErr;
+          }
+          // Proceed with cached qty only if reading listing failed transiently
+          canUpdateStock = entry.listing.availableQty > 0;
+        }
+        if (canUpdateStock) {
+          const nextQty = Math.max(0, liveQty - entry.quantity);
+          if (nextQty < liveQty) {
+            batch.update(listingRef, {
+              availableQty: nextQty,
+              lastOrderId: orderRef.id,
+              updatedAt: serverTimestamp(),
+            });
+          }
         }
       }
 
@@ -2014,6 +2076,9 @@ export default function App() {
       applyStarterStockDeductions(payload.items);
       return orderCode;
     } catch (error) {
+      if (error instanceof Error && error.message.includes('no longer active')) {
+        throw error;
+      }
       handleFirestoreError(error, OperationType.CREATE, 'orders');
     }
   };
@@ -2059,10 +2124,9 @@ export default function App() {
         (o) => o.paymentReference?.trim().toUpperCase() === normalizedRef
       );
       if (duplicateOrder) {
-        showToast(
-          `Payment reference ${normalizedRef} is already linked to order ${duplicateOrder.orderCode}.`
-        );
-        return;
+        const msg = `Payment reference ${normalizedRef} is already linked to order ${duplicateOrder.orderCode}. Enter a different receipt code or leave it blank to pay after checkout.`;
+        showToast(msg);
+        throw new Error(msg);
       }
     }
 
@@ -2421,22 +2485,35 @@ export default function App() {
     order: ProduceOrder,
     nextStatus: OrderStatus,
     deliveryNote?: string,
-    handoverPinAttempt?: string
+    handoverPinAttempt?: string,
+    actorRole?: 'farmer' | 'buyer'
   ) => {
     if (!user) return;
     const orderRef = doc(db, 'orders', order.id);
-    const isFarmer = order.farmerId === user.uid;
+    const canActAsFarmer = order.farmerId === user.uid;
+    const canActAsBuyer = order.buyerId === user.uid;
+    // When a user placed a test order on their own listing, respect which role button they clicked
+    const isFarmer =
+      actorRole === 'farmer'
+        ? canActAsFarmer
+        : actorRole === 'buyer'
+          ? false
+          : canActAsFarmer && !canActAsBuyer;
+    const safeDeliveryNote =
+      deliveryNote !== undefined ? deliveryNote.trim().slice(0, 160) : undefined;
 
     if (isFarmer && nextStatus === 'delivered' && order.handoverPinHash) {
       const cleanAttempt = (handoverPinAttempt || '').trim();
       if (!/^[0-9]{4}$/.test(cleanAttempt)) {
-        showToast('Enter the buyer’s 4-digit Handover PIN to confirm delivery.');
-        return;
+        const msg = 'Enter the buyer’s 4-digit Handover PIN to confirm delivery.';
+        showToast(msg);
+        throw new Error(msg);
       }
       const attemptHash = await computeHandoverPinHash(cleanAttempt, order.orderCode);
       if (attemptHash !== order.handoverPinHash) {
-        showToast('Handover PIN does not match. Ask the buyer for their 4-digit code.');
-        return;
+        const msg = 'Handover PIN does not match. Ask the buyer for their 4-digit code.';
+        showToast(msg);
+        throw new Error(msg);
       }
     }
 
@@ -2445,7 +2522,7 @@ export default function App() {
       if (isFarmer) {
         await updateDoc(orderRef, {
           status: nextStatus,
-          ...(deliveryNote !== undefined ? { deliveryNote } : {}),
+          ...(safeDeliveryNote !== undefined ? { deliveryNote: safeDeliveryNote } : {}),
           ...(nextStatus === 'delivered' && order.handoverPinHash && handoverPinAttempt
             ? { handoverPinSubmitted: handoverPinAttempt.trim() }
             : {}),
@@ -2457,7 +2534,7 @@ export default function App() {
       } else {
         await updateDoc(orderRef, {
           status: nextStatus,
-          ...(deliveryNote !== undefined ? { deliveryNote } : {}),
+          ...(safeDeliveryNote !== undefined ? { deliveryNote: safeDeliveryNote } : {}),
           ...(nextStatus === 'delivered' && escrowHeld
             ? { escrowStatus: 'released', paymentStatus: 'paid' }
             : {}),
@@ -2611,10 +2688,9 @@ export default function App() {
         o.paymentReference?.trim().toUpperCase() === normalizedRef
     );
     if (duplicate) {
-      showToast(
-        `Transaction code ${normalizedRef} is already linked to order ${duplicate.orderCode}.`
-      );
-      return;
+      const msg = `Transaction code ${normalizedRef} is already linked to order ${duplicate.orderCode}.`;
+      showToast(msg);
+      throw new Error(msg);
     }
     try {
       await updateDoc(doc(db, 'orders', order.id), {

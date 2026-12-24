@@ -56,6 +56,7 @@ import {
   LocationRoutePicker,
   type ComputedRouteInfo,
 } from './LocationRoutePicker';
+import { formatFriendlyErrorMessage } from '../firebase';
 import type { LocationPoint } from '../utils/mapsQuota';
 
 interface CartDrawerProps {
@@ -166,7 +167,16 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [pickupPointNote, setPickupPointNote] = useState('');
 
   const checkoutFormRef = useRef<HTMLFormElement | null>(null);
+  const landmarkInputRef = useRef<HTMLInputElement | null>(null);
+  const phoneInputRef = useRef<HTMLInputElement | null>(null);
+  const agreementCheckboxRef = useRef<HTMLInputElement | null>(null);
   const firstListingDistrict = cart[0]?.listing.district || 'Central Consolidated Hub';
+
+  useEffect(() => {
+    if (isOpen) {
+      setErrorText('');
+    }
+  }, [isOpen]);
 
   // Sync pickup origin from saved route planner or fall back to first item's farm/market district
   useEffect(() => {
@@ -358,6 +368,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           ? 'Enter your street, estate, house/apartment number, or gate instruction.'
           : 'Enter a delivery landmark, road junction, or pickup note (at least 2 characters).'
       );
+      landmarkInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      landmarkInputRef.current?.focus();
       return;
     }
 
@@ -377,6 +389,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         setErrorText(
           `Enter a valid ${paymentMethod} mobile number (e.g. +254 712 345 678) for the payment prompt.`
         );
+        phoneInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        phoneInputRef.current?.focus();
         return;
       }
     }
@@ -387,6 +401,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           ? 'Please accept the Bulk Supply Trade Agreement & Return/Reject Policy before placing this order.'
           : 'Please confirm the Trade Protection & Return/Reject Policy to proceed.'
       );
+      agreementCheckboxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      agreementCheckboxRef.current?.focus();
       return;
     }
 
@@ -442,9 +458,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       onClose();
     } catch (err) {
       setErrorText(
-        err instanceof Error
-          ? err.message
-          : 'Could not submit your order. Please retry.'
+        formatFriendlyErrorMessage(err, 'Could not submit your order. Please retry.')
       );
     } finally {
       setSubmitting(false);
@@ -616,6 +630,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 ref={checkoutFormRef}
                 id="checkout-form"
                 onSubmit={handleCheckout}
+                noValidate
                 className="space-y-4 pt-3 border-t border-[#E4EAE2]"
               >
                 <div>
@@ -799,10 +814,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       : 'Drop-off Landmark or Pickup Window'}
                   </label>
                   <input
+                    ref={landmarkInputRef}
                     type="text"
                     required
                     value={deliveryLandmark}
-                    onChange={(e) => setDeliveryLandmark(e.target.value)}
+                    onChange={(e) => {
+                      setDeliveryLandmark(e.target.value);
+                      if (errorText) setErrorText('');
+                    }}
                     placeholder={
                       isDoorstep
                         ? 'e.g., Wood Ave Court, Apt B4, call on arrival'
@@ -885,10 +904,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                           {paymentMethod} Phone Number
                         </label>
                         <input
+                          ref={phoneInputRef}
                           type="tel"
                           required
                           value={mobileMoneyPhone}
-                          onChange={(e) => setMobileMoneyPhone(e.target.value)}
+                          onChange={(e) => {
+                            setMobileMoneyPhone(e.target.value);
+                            if (errorText) setErrorText('');
+                          }}
                           placeholder="+254 712 345 678"
                           className="w-full min-h-[44px] px-3 py-2 text-sm font-mono bg-white border border-[#DCE3DA] rounded-lg text-[#14281D]"
                         />
@@ -918,7 +941,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         <input
                           type="text"
                           value={receiptCode}
-                          onChange={(e) => setReceiptCode(e.target.value.toUpperCase())}
+                          onChange={(e) => {
+                            setReceiptCode(e.target.value.toUpperCase());
+                            if (errorText) setErrorText('');
+                          }}
                           maxLength={BLUEPRINT_LIMITS.maxPaymentRefLength}
                           placeholder="e.g., SJK84LM29P"
                           className="w-full min-h-[40px] px-3 py-1.5 text-xs font-mono uppercase bg-white border border-[#DCE3DA] rounded-lg text-[#14281D]"
@@ -954,9 +980,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   </div>
                   <label className="flex items-start gap-2.5 cursor-pointer pt-1 text-[#14281D]">
                     <input
+                      ref={agreementCheckboxRef}
                       type="checkbox"
                       checked={agreementAccepted}
-                      onChange={(e) => setAgreementAccepted(e.target.checked)}
+                      onChange={(e) => {
+                        setAgreementAccepted(e.target.checked);
+                        if (errorText) setErrorText('');
+                      }}
                       className="w-4 h-4 mt-0.5 accent-[#1B6B3A] shrink-0"
                     />
                     <span className="leading-snug">
@@ -1033,6 +1063,16 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 {formatPrice(grandTotal)}
               </span>
             </div>
+
+            {errorText && (
+              <p
+                role="alert"
+                aria-live="polite"
+                className="text-xs font-medium text-[#B42318] bg-[#FEF3F2] border border-[#FECDCA] rounded-xl px-3.5 py-2.5"
+              >
+                {errorText}
+              </p>
+            )}
 
             <button
               type="submit"

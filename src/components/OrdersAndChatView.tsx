@@ -30,7 +30,12 @@ import {
   QrCode,
   ScanLine,
 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  db,
+  formatFriendlyErrorMessage,
+  handleFirestoreError,
+  OperationType,
+} from '../firebase';
 import { findHubById } from '../data/aggregationHubs';
 import { buildHandoverQrPayload } from '../utils/qrPayloads';
 import { DeliveryReceiptModal } from './DeliveryReceiptModal';
@@ -84,7 +89,8 @@ interface OrdersAndChatViewProps {
     order: ProduceOrder,
     nextStatus: OrderStatus,
     deliveryNote?: string,
-    handoverPinAttempt?: string
+    handoverPinAttempt?: string,
+    actorRole?: 'farmer' | 'buyer'
   ) => Promise<void>;
   onUpdateLandmark: (order: ProduceOrder, landmark: string) => Promise<void>;
   onSubmitPaymentReceipt: (
@@ -271,6 +277,7 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
   const [submittingClaim, setSubmittingClaim] = useState(false);
   const [sellerReplyDrafts, setSellerReplyDrafts] = useState<Record<string, string>>({});
   const [coSigningOrder, setCoSigningOrder] = useState(false);
+  const [actionError, setActionError] = useState('');
 
   const normalizedSearch = orderSearch
     .trim()
@@ -324,6 +331,7 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
       setClaimQty(String(activeOrder.items[0]?.quantity || 1));
       setClaimDescription('');
       setClaimEvidence('');
+      setActionError('');
     }
   }, [activeOrder?.id]);
 
@@ -858,9 +866,12 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                               type="button"
                               disabled={coSigningOrder}
                               onClick={async () => {
+                                setActionError('');
                                 setCoSigningOrder(true);
                                 try {
                                   await onCoSignAgreement(activeOrder);
+                                } catch (err) {
+                                  setActionError(formatFriendlyErrorMessage(err));
                                 } finally {
                                   setCoSigningOrder(false);
                                 }
@@ -1023,9 +1034,12 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                               type="button"
                               disabled={updatingStatus || receiptDraft.trim().length < 4}
                               onClick={async () => {
+                                setActionError('');
                                 setUpdatingStatus(true);
                                 try {
                                   await onSubmitPaymentReceipt(activeOrder, receiptDraft.trim());
+                                } catch (err) {
+                                  setActionError(formatFriendlyErrorMessage(err));
                                 } finally {
                                   setUpdatingStatus(false);
                                 }
@@ -1059,9 +1073,12 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                               type="button"
                               disabled={updatingStatus}
                               onClick={async () => {
+                                setActionError('');
                                 setUpdatingStatus(true);
                                 try {
                                   await onConfirmPaymentReceived(activeOrder);
+                                } catch (err) {
+                                  setActionError(formatFriendlyErrorMessage(err));
                                 } finally {
                                   setUpdatingStatus(false);
                                 }
@@ -1075,6 +1092,26 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                       </div>
                     )}
                 </div>
+
+                {actionError && (
+                  <div
+                    role="alert"
+                    aria-live="polite"
+                    className="flex items-start justify-between gap-2.5 text-xs font-medium text-[#B42318] bg-[#FEF3F2] border border-[#FECDCA] rounded-xl px-3.5 py-2.5"
+                  >
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{actionError}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActionError('')}
+                      className="text-[#B42318] hover:opacity-75 font-semibold shrink-0"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                )}
 
                 {/* Delivery Controls */}
                 {!isTerminal && !activeOrder.isOfflineQueued && isOnline && (
@@ -1115,13 +1152,18 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                               type="button"
                               disabled={updatingStatus || activeOrder.status === nextStatus}
                               onClick={async () => {
+                                setActionError('');
                                 setUpdatingStatus(true);
                                 try {
                                   await onUpdateOrderStatus(
                                     activeOrder,
                                     nextStatus,
-                                    deliveryNoteDraft.trim()
+                                    deliveryNoteDraft.trim(),
+                                    undefined,
+                                    'farmer'
                                   );
+                                } catch (err) {
+                                  setActionError(formatFriendlyErrorMessage(err));
                                 } finally {
                                   setUpdatingStatus(false);
                                 }
@@ -1172,14 +1214,18 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                                 handoverPinDraft.length !== 4)
                             }
                             onClick={async () => {
+                              setActionError('');
                               setUpdatingStatus(true);
                               try {
                                 await onUpdateOrderStatus(
                                   activeOrder,
                                   'delivered',
                                   deliveryNoteDraft.trim(),
-                                  handoverPinDraft
+                                  handoverPinDraft,
+                                  'farmer'
                                 );
+                              } catch (err) {
+                                setActionError(formatFriendlyErrorMessage(err));
                               } finally {
                                 setUpdatingStatus(false);
                               }
@@ -1213,10 +1259,16 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                               type="button"
                               disabled={updatingStatus}
                               onClick={async () => {
-                                if (landmarkDraft.trim().length < 2) return;
+                                if (landmarkDraft.trim().length < 2) {
+                                  setActionError('Enter a drop-off landmark of at least 2 characters.');
+                                  return;
+                                }
+                                setActionError('');
                                 setUpdatingStatus(true);
                                 try {
                                   await onUpdateLandmark(activeOrder, landmarkDraft.trim());
+                                } catch (err) {
+                                  setActionError(formatFriendlyErrorMessage(err));
                                 } finally {
                                   setUpdatingStatus(false);
                                 }
@@ -1233,9 +1285,18 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                             type="button"
                             disabled={updatingStatus}
                             onClick={async () => {
+                              setActionError('');
                               setUpdatingStatus(true);
                               try {
-                                await onUpdateOrderStatus(activeOrder, 'delivered');
+                                await onUpdateOrderStatus(
+                                  activeOrder,
+                                  'delivered',
+                                  undefined,
+                                  undefined,
+                                  'buyer'
+                                );
+                              } catch (err) {
+                                setActionError(formatFriendlyErrorMessage(err));
                               } finally {
                                 setUpdatingStatus(false);
                               }
@@ -1253,14 +1314,19 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                                 type="button"
                                 disabled={updatingStatus}
                                 onClick={async () => {
+                                  setActionError('');
                                   setUpdatingStatus(true);
                                   try {
                                     await onUpdateOrderStatus(
                                       activeOrder,
                                       'disputed',
                                       deliveryNoteDraft.trim() ||
-                                        'Issue reported by buyer for review'
+                                        'Issue reported by buyer for review',
+                                      undefined,
+                                      'buyer'
                                     );
+                                  } catch (err) {
+                                    setActionError(formatFriendlyErrorMessage(err));
                                   } finally {
                                     setUpdatingStatus(false);
                                   }
@@ -1276,9 +1342,18 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                               type="button"
                               disabled={updatingStatus}
                               onClick={async () => {
+                                setActionError('');
                                 setUpdatingStatus(true);
                                 try {
-                                  await onUpdateOrderStatus(activeOrder, 'cancelled');
+                                  await onUpdateOrderStatus(
+                                    activeOrder,
+                                    'cancelled',
+                                    undefined,
+                                    undefined,
+                                    'buyer'
+                                  );
+                                } catch (err) {
+                                  setActionError(formatFriendlyErrorMessage(err));
                                 } finally {
                                   setUpdatingStatus(false);
                                 }
