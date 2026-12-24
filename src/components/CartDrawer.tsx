@@ -30,6 +30,7 @@ import {
   type DeliveryVehicleType,
   type PaymentMethod,
   type ProduceListing,
+  type ProduceOrder,
   type RiderProfile,
   type TradeAgreementTier,
 } from '../types/marketplace';
@@ -102,6 +103,7 @@ interface CartDrawerProps {
   onOpenLegalPolicy?: (policy: 'terms' | 'privacy' | 'returns') => void;
   suggestedListings?: ProduceListing[];
   onAddSuggested?: (listing: ProduceListing) => void;
+  orders?: ProduceOrder[];
 }
 
 export const CartDrawer: React.FC<CartDrawerProps> = ({
@@ -129,6 +131,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onOpenLegalPolicy,
   suggestedListings = [],
   onAddSuggested,
+  orders = [],
 }) => {
   const { formatPrice, formatAltPrice, currency, setCurrency } = useCurrency();
   const [buyerName, setBuyerName] = useState(defaultBuyerName || '');
@@ -822,6 +825,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     onSelectVehicle={(v) => setSelectedVehicle(v)}
                     selectedRider={activeRider}
                     onSelectRider={(r) => setSelectedRider(r)}
+                    orders={orders}
                   />
                 )}
 

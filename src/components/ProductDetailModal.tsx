@@ -12,8 +12,10 @@ import {
   Warehouse,
   QrCode,
 } from 'lucide-react';
-import { getStockState, type ProduceListing } from '../types/marketplace';
+import { getStockState, type ProduceListing, type ProduceOrder } from '../types/marketplace';
 import { findHubById } from '../data/aggregationHubs';
+import { computeSellerTrustProfile } from '../data/trustProfiles';
+import { TrustProfileBadge } from './TrustProfileBadge';
 import { ProduceVisual } from './ProduceVisual';
 import { SealedCrateTagsModal } from './SealedCrateTagsModal';
 import { useCurrency } from '../context/CurrencyContext';
@@ -21,6 +23,7 @@ import { useCurrency } from '../context/CurrencyContext';
 interface ProductDetailModalProps {
   listing: ProduceListing | null;
   lowBandwidth: boolean;
+  orders?: ProduceOrder[];
   onClose: () => void;
   onAddToCart: (listing: ProduceListing, quantity: number) => void;
   onOrderNow: (listing: ProduceListing, quantity: number) => void;
@@ -30,6 +33,7 @@ interface ProductDetailModalProps {
 export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   listing,
   lowBandwidth,
+  orders = [],
   onClose,
   onAddToCart,
   onOrderNow,
@@ -132,6 +136,18 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               <p className="mt-1 text-sm text-[#4B5B51]">
                 {listing.farmName} · Grown by {listing.farmerName}
               </p>
+              <div className="mt-3">
+                <TrustProfileBadge
+                  variant="card"
+                  profile={computeSellerTrustProfile(
+                    listing.farmerId,
+                    listing.farmName,
+                    listing.farmerName,
+                    listing.district,
+                    orders
+                  )}
+                />
+              </div>
 
               {listing.description && (
                 <p className="mt-3 text-sm text-[#35473D] leading-relaxed">

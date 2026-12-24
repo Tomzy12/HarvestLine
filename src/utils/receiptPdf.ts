@@ -1199,3 +1199,175 @@ export function buildPolicyPdfBlob(input: PolicyPdfInput): Blob {
   copy.set(bytes);
   return new Blob([copy], { type: 'application/pdf' });
 }
+
+export interface SaccoStatementLineItem {
+  date: string;
+  typeLabel: string;
+  category: string;
+  description: string;
+  weightLabel: string;
+  amountLabel: string;
+  isOutflow: boolean;
+}
+
+export interface SaccoStatementPdfInput {
+  statementRef: string;
+  monthLabel: string;
+  farmerName: string;
+  farmOrCoopName: string;
+  district: string;
+  currencyLabel: string;
+  generatedAtLabel: string;
+  totalPayoutsLabel: string;
+  totalOtherIncomeLabel: string;
+  totalInputCostsLabel: string;
+  netMarginLabel: string;
+  totalHarvestKgLabel: string;
+  deliveredOrdersCount: number;
+  lines: SaccoStatementLineItem[];
+  footerNote?: string;
+}
+
+export function buildSaccoStatementPdfBytes(input: SaccoStatementPdfInput): Uint8Array {
+  const pdf = new PdfCanvas();
+  let y = 44;
+
+  // Header band
+  pdf.fillRect(MARGIN, y - 10, CONTENT_WIDTH, 60, DARK_GREEN);
+  pdf.text('HARVESTLINE · FARM LEDGER & CO-OP / SACCO STATEMENT', MARGIN + 16, y + 8, 'F2', 8, MINT_BG);
+  pdf.text(`${input.farmOrCoopName}`, MARGIN + 16, y + 25, 'F2', 14.5, WHITE);
+  pdf.text(`Period: ${input.monthLabel}   |   Ref: ${input.statementRef}`, MARGIN + 16, y + 40, 'F1', 8.5, WHITE);
+
+  y += 62;
+  pdf.text(
+    `Farmer / Member: ${input.farmerName}   |   District: ${input.district}   |   Currency: ${input.currencyLabel}`,
+    MARGIN,
+    y,
+    'F1',
+    8.5,
+    BODY
+  );
+  y += 12;
+  pdf.text(
+    `Generated: ${input.generatedAtLabel}   |   Verified HarvestLine Orders Completed: ${input.deliveredOrdersCount}`,
+    MARGIN,
+    y,
+    'F1',
+    8,
+    MUTED
+  );
+  y += 14;
+
+  // 4 KPI summary boxes
+  const boxGap = 8;
+  const boxW = (CONTENT_WIDTH - boxGap * 3) / 4;
+  const kpis = [
+    { label: 'HARVESTLINE PAYOUTS', value: input.totalPayoutsLabel, bg: MINT_BG, border: MINT_BORDER, valColor: DEEP_GREEN },
+    { label: 'INPUT COSTS', value: input.totalInputCostsLabel, bg: AMBER_BG, border: AMBER_BORDER, valColor: AMBER_DARK },
+    { label: 'NET FARM MARGIN', value: input.netMarginLabel, bg: SURFACE, border: BORDER, valColor: DARK_GREEN },
+    { label: 'HARVEST WEIGHT', value: input.totalHarvestKgLabel, bg: SURFACE, border: BORDER, valColor: DARK_GREEN },
+  ];
+  kpis.forEach((k, idx) => {
+    const bx = MARGIN + idx * (boxW + boxGap);
+    pdf.roundedRect(bx, y, boxW, 44, 5, k.bg, k.border, 0.85);
+    pdf.text(k.label, bx + 8, y + 14, 'F2', 6.5, MUTED);
+    const valText = wrapText(k.value, boxW - 14, 'F2', 10.2)[0] || k.value;
+    pdf.text(valText, bx + 8, y + 32, 'F2', 10.2, k.valColor);
+  });
+  y += 56;
+
+  if (input.totalOtherIncomeLabel) {
+    pdf.text(`Additional Local / Off-Platform Farm Income Included: ${input.totalOtherIncomeLabel}`, MARGIN, y, 'F1', 8, MUTED);
+    y += 14;
+  }
+
+  // Ledger table header
+  const drawTableHeader = () => {
+    pdf.fillRect(MARGIN, y, CONTENT_WIDTH, 20, DARK_GREEN);
+    pdf.text('DATE', MARGIN + 6, y + 13, 'F2', 7.2, WHITE);
+    pdf.text('TYPE / CATEGORY', MARGIN + 66, y + 13, 'F2', 7.2, WHITE);
+    pdf.text('DESCRIPTION', MARGIN + 168, y + 13, 'F2', 7.2, WHITE);
+    pdf.text('WEIGHT', MARGIN + 372, y + 13, 'F2', 7.2, WHITE);
+    pdf.text('AMOUNT', MARGIN + 440, y + 13, 'F2', 7.2, WHITE);
+    y += 20;
+  };
+
+  drawTableHeader();
+
+  if (input.lines.length === 0) {
+    pdf.strokeRect(MARGIN, y, CONTENT_WIDTH, 28, BORDER, 0.6, SURFACE);
+    pdf.text('No farm ledger records or completed payouts recorded for this month.', MARGIN + 10, y + 17, 'F1', 8.5, MUTED);
+    y += 34;
+  } else {
+    input.lines.forEach((lineItem, index) => {
+      const descLines = wrapText(lineItem.description, 196, 'F1', 7.8).slice(0, 2);
+      const rowH = Math.max(22, 10 + descLines.length * 10);
+      if (y + rowH > PAGE_HEIGHT - 86) {
+        pdf.addPage();
+        y = 44;
+        drawTableHeader();
+      }
+      if (index % 2 === 1) {
+        pdf.fillRect(MARGIN, y, CONTENT_WIDTH, rowH, SURFACE);
+      }
+      pdf.line(MARGIN, y + rowH, PAGE_WIDTH - MARGIN, y + rowH, ROW_DIVIDER, 0.6);
+      pdf.text(pdfSafeText(lineItem.date), MARGIN + 6, y + 13, 'F1', 7.5, BODY);
+      const catText = wrapText(`${lineItem.typeLabel} - ${lineItem.category}`, 96, 'F1', 7.2)[0] || lineItem.category;
+      pdf.text(catText, MARGIN + 66, y + 13, 'F1', 7.2, SUBTLE);
+      descLines.forEach((dl, di) => {
+        pdf.text(dl, MARGIN + 168, y + 12 + di * 9.5, 'F1', 7.8, DARK_GREEN);
+      });
+      pdf.text(pdfSafeText(lineItem.weightLabel), MARGIN + 372, y + 13, 'F1', 7.5, BODY);
+      pdf.text(
+        pdfSafeText(lineItem.amountLabel),
+        MARGIN + 440,
+        y + 13,
+        'F2',
+        7.8,
+        lineItem.isOutflow ? AMBER_DARK : DEEP_GREEN
+      );
+      y += rowH;
+    });
+  }
+
+  y += 20;
+  if (y > PAGE_HEIGHT - 110) {
+    pdf.addPage();
+    y = 48;
+  }
+
+  // Signature & Co-op Verification Block
+  const sigW = (CONTENT_WIDTH - 24) / 3;
+  const sigTitles = [
+    { title: 'FARMER / ACCOUNT HOLDER', sub: input.farmerName },
+    { title: 'CO-OP / SACCO SECRETARY', sub: 'Name, Stamp & Signature' },
+    { title: 'CREDIT OFFICER VERIFICATION', sub: 'Date Reviewed' },
+  ];
+  sigTitles.forEach((s, idx) => {
+    const sx = MARGIN + idx * (sigW + 12);
+    pdf.strokeRect(sx, y, sigW, 56, BORDER, 0.8, WHITE);
+    pdf.line(sx + 8, y + 32, sx + sigW - 8, y + 32, MUTED, 0.7);
+    pdf.text(s.title, sx + 8, y + 42, 'F2', 6.8, MUTED);
+    pdf.text(wrapText(s.sub, sigW - 16, 'F1', 6.8)[0] || s.sub, sx + 8, y + 51, 'F1', 6.8, SUBTLE);
+  });
+
+  y += 72;
+  const note =
+    input.footerNote ||
+    'HarvestLine payouts are reconciled against completed delivered order records. Manual input costs, harvest weights, and local sales are self-declared by the farmer for credit readiness and cooperative reporting.';
+  const noteLines = wrapText(note, CONTENT_WIDTH, 'F1', 7.6);
+  noteLines.forEach((line) => {
+    pdf.text(line, MARGIN, y, 'F1', 7.6, MUTED);
+    y += 10;
+  });
+
+  return pdf.toPdfBytes();
+}
+
+export function buildSaccoStatementPdfBlob(input: SaccoStatementPdfInput): Blob {
+  const bytes = buildSaccoStatementPdfBytes(input);
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return new Blob([copy], { type: 'application/pdf' });
+}
+

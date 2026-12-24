@@ -18,19 +18,26 @@ import {
   PRODUCE_CATEGORIES,
   PRODUCE_UNITS,
   getStockState,
+  type FarmLedgerEntry,
+  type LedgerEntryType,
   type ProduceCategory,
   type ProduceListing,
+  type ProduceOrder,
   type ProduceUnit,
 } from '../types/marketplace';
 import { useCurrency } from '../context/CurrencyContext';
+import { useLanguage } from '../context/LanguageContext';
 import { convertCurrencyToUsd, formatMoney } from '../utils/currency';
 import {
   findHubById,
   formatHubOptionLabel,
   getRecommendedHubs,
 } from '../data/aggregationHubs';
+import { computeSellerTrustProfile } from '../data/trustProfiles';
 import { LocationPointInput } from './LocationRoutePicker';
 import { SealedCrateTagsModal } from './SealedCrateTagsModal';
+import { FarmLedgerPanel } from './FarmLedgerPanel';
+import { TrustProfileBadge } from './TrustProfileBadge';
 import type { LocationPoint } from '../utils/mapsQuota';
 
 interface SellerDeskViewProps {
@@ -80,6 +87,19 @@ interface SellerDeskViewProps {
   }) => Promise<void>;
   onSeedStarterHarvests: () => Promise<void>;
   onViewListingLive?: (listing?: ProduceListing) => void;
+  farmerOrders?: ProduceOrder[];
+  ledgerEntries?: FarmLedgerEntry[];
+  onAddLedgerEntry?: (payload: {
+    entryType: LedgerEntryType;
+    category: string;
+    description: string;
+    entryDate: string;
+    amountUsd: number;
+    weightKg?: number;
+    cropName?: string;
+    orderCode?: string;
+  }) => Promise<void>;
+  onDeleteLedgerEntry?: (entryId: string) => Promise<void>;
 }
 
 const IMAGE_OPTIONS = [
@@ -110,8 +130,14 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
   onSaveContactPrefs,
   onSeedStarterHarvests,
   onViewListingLive,
+  farmerOrders = [],
+  ledgerEntries = [],
+  onAddLedgerEntry,
+  onDeleteLedgerEntry,
 }) => {
   const { currency, rate, formatPrice } = useCurrency();
+  const { t } = useLanguage();
+  const [deskTab, setDeskTab] = useState<'inventory' | 'ledger' | 'trust'>('inventory');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<ProduceCategory>('Vegetables');
@@ -310,6 +336,95 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
         )}
       </div>
 
+      {/* Clean 3-tab Seller Desk Navigation */}
+      <div
+        role="tablist"
+        aria-label="Seller Desk sections"
+        className="flex items-center gap-1 p-1 bg-[#EDF2EC] rounded-xl w-full sm:w-fit overflow-x-auto"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={deskTab === 'inventory'}
+          onClick={() => setDeskTab('inventory')}
+          className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            deskTab === 'inventory'
+              ? 'bg-white text-[#14281D] shadow-xs'
+              : 'text-[#4B5B51] hover:text-[#14281D]'
+          }`}
+        >
+          Publish &amp; Inventory
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={deskTab === 'ledger'}
+          onClick={() => setDeskTab('ledger')}
+          className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            deskTab === 'ledger'
+              ? 'bg-white text-[#14281D] shadow-xs'
+              : 'text-[#4B5B51] hover:text-[#14281D]'
+          }`}
+        >
+          {t('ledgerTabTitle')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={deskTab === 'trust'}
+          onClick={() => setDeskTab('trust')}
+          className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            deskTab === 'trust'
+              ? 'bg-white text-[#14281D] shadow-xs'
+              : 'text-[#4B5B51] hover:text-[#14281D]'
+          }`}
+        >
+          My Trust Profile
+        </button>
+      </div>
+
+      {deskTab === 'ledger' && onAddLedgerEntry && onDeleteLedgerEntry && (
+        <FarmLedgerPanel
+          farmerId={currentUserId}
+          farmerName={defaultFarmerName}
+          farmName={farmName || myListings[0]?.farmName || `${defaultFarmerName} Farm`}
+          district={district || myListings[0]?.district || 'Kenya'}
+          farmerOrders={farmerOrders}
+          entries={ledgerEntries}
+          isOnline={isOnline}
+          onAddEntry={onAddLedgerEntry}
+          onDeleteEntry={onDeleteLedgerEntry}
+        />
+      )}
+
+      {deskTab === 'trust' && (
+        <div className="max-w-xl bg-white border border-[#DCE3DA] rounded-2xl p-6 space-y-4">
+          <div className="space-y-1">
+            <h2 className="font-display text-xl font-bold text-[#14281D]">
+              Your Seller Trust Record
+            </h2>
+            <p className="text-xs text-[#4B5B51]">
+              Bulk buyers and urban households see this record on your produce listings and orders. Complete deliveries on time with sealed QR lots to keep your claim rate low.
+            </p>
+          </div>
+          <TrustProfileBadge
+            variant="card"
+            profile={computeSellerTrustProfile(
+              currentUserId,
+              farmName || myListings[0]?.farmName || `${defaultFarmerName} Farm`,
+              defaultFarmerName,
+              district || myListings[0]?.district || 'Kenya',
+              farmerOrders
+            )}
+          />
+          <p className="text-[11px] text-[#526058]">
+            Delivered orders: <strong className="font-mono">{farmerOrders.filter((o) => o.status === 'delivered').length}</strong> · Active disputes: <strong className="font-mono">{farmerOrders.filter((o) => o.status === 'disputed').length}</strong>
+          </p>
+        </div>
+      )}
+
+      {deskTab === 'inventory' && (
+      <>
       <div className="bg-[#EDF5F0] border border-[#C7DEC9] rounded-xl px-4 py-3 text-xs text-[#14532D] leading-relaxed">
         <strong>Tip for reaching urban households:</strong> You can list smaller retail units (set unit to <span className="font-mono">kg</span>, <span className="font-mono">piece</span>, <span className="font-mono">bunch</span>, or <span className="font-mono">liter</span> with Minimum Order <span className="font-mono">1</span>) so shoppers automatically see them under the <strong>Small Packs</strong> filter alongside bulk crates, fish boxes, and sacks.
       </div>
@@ -904,6 +1019,8 @@ export const SellerDeskView: React.FC<SellerDeskViewProps> = ({
           </form>
         </div>
       </div>
+      </>
+      )}
 
       <SealedCrateTagsModal
         isOpen={Boolean(qrListing)}

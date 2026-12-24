@@ -1,11 +1,13 @@
 import React, { useMemo } from 'react';
 import { Bike, Truck, MapPin, CheckCircle2, PhoneCall, AlertCircle } from 'lucide-react';
-import type { DeliveryVehicleType, RiderProfile } from '../types/marketplace';
+import type { DeliveryVehicleType, ProduceOrder, RiderProfile } from '../types/marketplace';
 import {
   getMatchingRiders,
   recommendVehicles,
   type VehicleOptionQuote,
 } from '../utils/riderMatching';
+import { computeRiderTrustProfile } from '../data/trustProfiles';
+import { TrustProfileBadge } from './TrustProfileBadge';
 import { useCurrency } from '../context/CurrencyContext';
 
 interface RiderSelectorPanelProps {
@@ -18,6 +20,7 @@ interface RiderSelectorPanelProps {
   onSelectVehicle: (vehicle: DeliveryVehicleType) => void;
   selectedRider: RiderProfile | null;
   onSelectRider: (rider: RiderProfile) => void;
+  orders?: ProduceOrder[];
 }
 
 function VehicleIcon({ type, className }: { type: DeliveryVehicleType; className?: string }) {
@@ -35,6 +38,7 @@ export const RiderSelectorPanel: React.FC<RiderSelectorPanelProps> = ({
   onSelectVehicle,
   selectedRider,
   onSelectRider,
+  orders = [],
 }) => {
   const { formatPrice, formatAltPrice } = useCurrency();
 
@@ -187,18 +191,26 @@ export const RiderSelectorPanel: React.FC<RiderSelectorPanelProps> = ({
           <div className="space-y-1.5">
             {matchingRiders.map((rider) => {
               const chosen = currentRider?.id === rider.id;
+              const trustProfile = computeRiderTrustProfile(rider, orders);
               return (
-                <button
+                <div
                   key={rider.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onSelectRider(rider)}
-                  className={`w-full text-left px-3 py-2 rounded-lg border text-xs transition-colors flex items-center justify-between gap-2 ${
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectRider(rider);
+                    }
+                  }}
+                  className={`w-full text-left px-3 py-2.5 rounded-lg border text-xs transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer ${
                     chosen
                       ? 'border-[#1B6B3A] bg-white text-[#14281D]'
                       : 'border-[#E4EAE2] bg-white/70 text-[#4B5B51] hover:bg-white'
                   }`}
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 space-y-1">
                     <p className="font-semibold text-[#14281D] truncate">
                       {rider.name}{' '}
                       <span className="font-mono text-[10px] font-normal text-[#526058]">
@@ -206,10 +218,16 @@ export const RiderSelectorPanel: React.FC<RiderSelectorPanelProps> = ({
                       </span>
                     </p>
                     <p className="text-[10px] text-[#526058] truncate">
-                      {rider.vehicleLabel} · {rider.etaNote} · {rider.completedTrips} trips
+                      {rider.vehicleLabel} · {rider.etaNote}
                     </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <TrustProfileBadge profile={trustProfile} variant="inline" />
+                      <span className="text-[10px] font-mono text-[#526058]">
+                        {trustProfile.returnClaimRatePct.toFixed(1)}% claims
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0 self-start sm:self-center">
                     {chosen ? (
                       <span className="text-[10px] font-semibold text-[#1B6B3A] inline-flex items-center gap-1 whitespace-nowrap">
                         <CheckCircle2 className="w-3.5 h-3.5" />
@@ -222,7 +240,7 @@ export const RiderSelectorPanel: React.FC<RiderSelectorPanelProps> = ({
                       </span>
                     )}
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>

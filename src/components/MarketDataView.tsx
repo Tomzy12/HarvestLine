@@ -14,6 +14,13 @@ import {
 } from 'lucide-react';
 import {
   PRODUCE_CATEGORIES,
+  type AlertHubKey,
+  type FeedHubKey,
+  type HubPriceFeed,
+  type HubSupplyLevel,
+  type PriceAlert,
+  type PriceAlertChannel,
+  type PriceAlertDirection,
   type ProduceCategory,
   type ProduceListing,
 } from '../types/marketplace';
@@ -25,6 +32,8 @@ import {
   type ComputedCommodityMarketRow,
   type MarketHubKey,
 } from '../data/marketBenchmarks';
+import { getLatestFeedForCommodityHub } from '../data/hubMorningFeeds';
+import { PriceAlertsAndFeedsPanel } from './PriceAlertsAndFeedsPanel';
 import { useCurrency } from '../context/CurrencyContext';
 import { useLanguage } from '../context/LanguageContext';
 import { convertUsdToCurrency, USD_TO_KES_RATE } from '../utils/currency';
@@ -34,11 +43,37 @@ interface MarketDataViewProps {
   catalog: ProduceListing[];
   lowBandwidth: boolean;
   isAuthenticated: boolean;
+  isOnline?: boolean;
+  hubPriceFeeds?: HubPriceFeed[];
+  priceAlerts?: PriceAlert[];
   onSignInRequest: () => void;
   onSelectListing: (listing: ProduceListing) => void;
   onOpenMarketplaceFiltered: (searchTerm: string, category: 'All' | ProduceCategory) => void;
   onOpenSmsPrice: (shortcode: string) => void;
   onOpenSellDesk: () => void;
+  onCreatePriceAlert?: (payload: {
+    commodityId: string;
+    commodityName: string;
+    hubKey: AlertHubKey;
+    unit: PriceAlert['unit'];
+    direction: PriceAlertDirection;
+    targetPriceUsd: number;
+    channel: PriceAlertChannel;
+  }) => Promise<void>;
+  onTogglePriceAlert?: (alert: PriceAlert, nextStatus: 'active' | 'paused') => Promise<void>;
+  onDeletePriceAlert?: (alertId: string) => Promise<void>;
+  onPostHubPriceFeed?: (payload: {
+    hubKey: FeedHubKey;
+    hubName: string;
+    commodityId: string;
+    commodityName: string;
+    unit: HubPriceFeed['unit'];
+    morningLowUsd: number;
+    morningMidUsd: number;
+    morningHighUsd: number;
+    supplyLevel: HubSupplyLevel;
+    notes?: string;
+  }) => Promise<void>;
 }
 
 type SortKey = 'name' | 'live_price' | 'week_change' | 'spread' | 'stock';
@@ -311,11 +346,18 @@ export const MarketDataView: React.FC<MarketDataViewProps> = ({
   catalog,
   lowBandwidth,
   isAuthenticated,
+  isOnline = true,
+  hubPriceFeeds = [],
+  priceAlerts = [],
   onSignInRequest,
   onSelectListing,
   onOpenMarketplaceFiltered,
   onOpenSmsPrice,
   onOpenSellDesk,
+  onCreatePriceAlert,
+  onTogglePriceAlert,
+  onDeletePriceAlert,
+  onPostHubPriceFeed,
 }) => {
   const { currency, formatPrice, formatAltPrice } = useCurrency();
   const { t, categoryLabel } = useLanguage();
@@ -646,6 +688,28 @@ export const MarketDataView: React.FC<MarketDataViewProps> = ({
                 </p>
               </div>
             </div>
+
+            {(() => {
+              const latestFeed = getLatestFeedForCommodityHub(
+                hubPriceFeeds,
+                spotlightRow.benchmark.id,
+                selectedHub
+              );
+              if (!latestFeed) return null;
+              return (
+                <div className="bg-[#EDF5F0] border border-[#C7DEC9] rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-[#14532D] font-semibold">
+                    Latest Morning Hub Report ({latestFeed.hubName.split(' ')[0]} · {latestFeed.priceDate})
+                  </span>
+                  <span className="font-mono font-bold tabular-nums text-[#14281D]">
+                    {formatPrice(latestFeed.morningMidUsd)}/{latestFeed.unit}{' '}
+                    <span className="font-normal text-[#35473D]">
+                      ({formatPrice(latestFeed.morningLowUsd)}–{formatPrice(latestFeed.morningHighUsd)})
+                    </span>
+                  </span>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Insights & Actions Panel */}
@@ -760,6 +824,23 @@ export const MarketDataView: React.FC<MarketDataViewProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Daily Morning Hub Price Feeds & Target Price Alerts */}
+      {onCreatePriceAlert && onTogglePriceAlert && onDeletePriceAlert && onPostHubPriceFeed && (
+        <PriceAlertsAndFeedsPanel
+          selectedHub={selectedHub}
+          marketRows={allRows}
+          hubFeeds={hubPriceFeeds}
+          priceAlerts={priceAlerts}
+          isAuthenticated={isAuthenticated}
+          isOnline={isOnline}
+          onSignInRequest={onSignInRequest}
+          onCreatePriceAlert={onCreatePriceAlert}
+          onTogglePriceAlert={onTogglePriceAlert}
+          onDeletePriceAlert={onDeletePriceAlert}
+          onPostHubPriceFeed={onPostHubPriceFeed}
+        />
+      )}
 
       {/* Regional Hub Price Matrix for Selected Commodity */}
       <section className="bg-white border border-[#DCE3DA] rounded-2xl overflow-hidden">

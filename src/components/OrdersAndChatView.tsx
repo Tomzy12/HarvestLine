@@ -44,6 +44,12 @@ import { MpesaStkPushModal } from './MpesaStkPushModal';
 import { getLocalHandoverPin } from '../utils/handoverCrypto';
 import { VEHICLE_LABEL_MAP } from '../utils/riderMatching';
 import {
+  computeRiderTrustProfile,
+  computeSellerTrustProfile,
+  findRiderProfileByNameOrPlate,
+} from '../data/trustProfiles';
+import { TrustProfileBadge } from './TrustProfileBadge';
+import {
   CLAIM_RESOLUTIONS,
   CLAIM_RESOLUTION_MAP,
   REJECT_REASONS,
@@ -663,6 +669,18 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                     <p className="text-xs text-[#4B5B51] mt-1">
                       Farm: {activeOrder.farmName} · Buyer: {activeOrder.buyerName}
                     </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <TrustProfileBadge
+                        variant="inline"
+                        profile={computeSellerTrustProfile(
+                          activeOrder.farmerId,
+                          activeOrder.farmName,
+                          activeOrder.farmName,
+                          activeOrder.deliveryLandmark,
+                          orders
+                        )}
+                      />
+                    </div>
                   </div>
                   <div className="text-right">
                     <StatusLabel status={activeOrder.status} />
@@ -738,6 +756,21 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                             Rider Fee: {formatPrice(activeOrder.deliveryFee)} (included in total)
                           </p>
                         )}
+                        {activeOrder.assignedRiderName && (() => {
+                          const matchedRider = findRiderProfileByNameOrPlate(
+                            activeOrder.assignedRiderName,
+                            activeOrder.assignedRiderVehiclePlate
+                          );
+                          if (!matchedRider) return null;
+                          return (
+                            <div className="pt-1">
+                              <TrustProfileBadge
+                                variant="inline"
+                                profile={computeRiderTrustProfile(matchedRider, orders)}
+                              />
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
 

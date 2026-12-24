@@ -353,6 +353,87 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidFarmLedgerEntry(data) {
+      return data.keys().hasAll([
+          'farmerId', 'entryType', 'category', 'description',
+          'entryDate', 'amountUsd', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'farmerId', 'entryType', 'category', 'description',
+          'entryDate', 'amountUsd', 'weightKg', 'cropName', 'orderCode',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.farmerId)
+        && data.entryType in ['input_cost', 'harvest_log', 'payout', 'other_income']
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 60
+        && data.description is string && data.description.size() >= 2 && data.description.size() <= 180
+        && data.entryDate is string && data.entryDate.size() == 10 && data.entryDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.amountUsd is number && data.amountUsd >= 0 && data.amountUsd <= 10000000
+        && (!('weightKg' in data) || (data.weightKg is number && data.weightKg >= 0 && data.weightKg <= 1000000))
+        && (!('cropName' in data) || (data.cropName is string && data.cropName.size() <= 80))
+        && (!('orderCode' in data) || (data.orderCode is string && data.orderCode.size() <= 24))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPriceAlert(data) {
+      return data.keys().hasAll([
+          'userId', 'commodityId', 'commodityName', 'hubKey', 'unit',
+          'direction', 'targetPriceUsd', 'channel', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'commodityId', 'commodityName', 'hubKey', 'unit',
+          'direction', 'targetPriceUsd', 'channel', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.commodityId is string && data.commodityId.size() >= 2 && data.commodityId.size() <= 64 && data.commodityId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.commodityName is string && data.commodityName.size() >= 2 && data.commodityName.size() <= 80
+        && data.hubKey in ['all', 'nairobi', 'nakuru', 'mombasa', 'kisumu', 'eldoret', 'kisii']
+        && data.unit in ['kg', 'crate', 'sack', 'liter', 'bunch', 'piece']
+        && data.direction in ['above', 'below']
+        && data.targetPriceUsd is number && data.targetPriceUsd > 0 && data.targetPriceUsd <= 1000000
+        && data.channel in ['in_app', 'sms']
+        && data.status in ['active', 'triggered', 'paused']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHubPriceFeed(data) {
+      return data.keys().hasAll([
+          'hubKey', 'hubName', 'commodityId', 'commodityName', 'unit',
+          'priceDate', 'morningLowUsd', 'morningMidUsd', 'morningHighUsd',
+          'supplyLevel', 'clerkId', 'clerkName', 'verified', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'hubKey', 'hubName', 'commodityId', 'commodityName', 'unit',
+          'priceDate', 'morningLowUsd', 'morningMidUsd', 'morningHighUsd',
+          'supplyLevel', 'clerkId', 'clerkName', 'verified', 'notes', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.hubKey in ['nairobi', 'nakuru', 'mombasa', 'kisumu', 'eldoret', 'kisii']
+        && data.hubName is string && data.hubName.size() >= 2 && data.hubName.size() <= 80
+        && data.commodityId is string && data.commodityId.size() >= 2 && data.commodityId.size() <= 64 && data.commodityId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.commodityName is string && data.commodityName.size() >= 2 && data.commodityName.size() <= 80
+        && data.unit in ['kg', 'crate', 'sack', 'liter', 'bunch', 'piece']
+        && data.priceDate is string && data.priceDate.size() == 10 && data.priceDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.morningLowUsd is number && data.morningLowUsd > 0 && data.morningLowUsd <= 1000000
+        && data.morningMidUsd is number && data.morningMidUsd >= data.morningLowUsd && data.morningMidUsd <= 1000000
+        && data.morningHighUsd is number && data.morningHighUsd >= data.morningMidUsd && data.morningHighUsd <= 1000000
+        && data.supplyLevel in ['Tight', 'Moderate', 'Abundant']
+        && isValidId(data.clerkId)
+        && data.clerkName is string && data.clerkName.size() >= 1 && data.clerkName.size() <= 80
+        && data.verified is bool
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 180))
+        && data.status in ['active', 'archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isHubAdmin() {
+      return isVerified() && request.auth.token.email == 'atangacrisantos@gmail.com';
+    }
+
     function isFarmerHandoverPinValid(inc, ex) {
       return !('handoverPinHash' in ex)
         || (
@@ -748,6 +829,87 @@ service cloud.firestore {
           && existing().memberId == request.auth.uid
           && get(/databases/$(database)/documents/freightPools/$(poolId)).data.status == 'open';
       }
+    }
+
+    match /farmLedgerEntries/{entryId} {
+      allow get: if isValidId(entryId) && isSignedIn() && existing().farmerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.farmerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(entryId)
+        && isValidFarmLedgerEntry(incoming())
+        && incoming().farmerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(entryId)
+        && isValidFarmLedgerEntry(incoming())
+        && existing().farmerId == request.auth.uid
+        && incoming().farmerId == existing().farmerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'entryType', 'category', 'description', 'entryDate',
+          'amountUsd', 'weightKg', 'cropName', 'orderCode', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(entryId) && existing().farmerId == request.auth.uid;
+    }
+
+    match /priceAlerts/{alertId} {
+      allow get: if isValidId(alertId) && isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerified() && isValidId(alertId)
+        && isValidPriceAlert(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(alertId)
+        && isValidPriceAlert(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().commodityId == existing().commodityId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'hubKey', 'direction', 'targetPriceUsd', 'channel', 'status', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(alertId) && existing().userId == request.auth.uid;
+    }
+
+    match /hubPriceFeeds/{feedId} {
+      allow get: if isValidId(feedId) && (
+        existing().status == 'active' || (isSignedIn() && existing().clerkId == request.auth.uid)
+      );
+      allow list: if resource.data.status == 'active' || (isSignedIn() && resource.data.clerkId == request.auth.uid);
+      allow create: if isVerified() && isValidId(feedId)
+        && isValidHubPriceFeed(incoming())
+        && incoming().clerkId == request.auth.uid
+        && incoming().status == 'active'
+        && (incoming().verified == false || isHubAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(feedId)
+        && isValidHubPriceFeed(incoming())
+        && incoming().clerkId == existing().clerkId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().clerkId == request.auth.uid
+            && incoming().verified == existing().verified
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'morningLowUsd', 'morningMidUsd', 'morningHighUsd',
+              'supplyLevel', 'notes', 'status', 'updatedAt'
+            ])
+          ) || (
+            isHubAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'morningLowUsd', 'morningMidUsd', 'morningHighUsd',
+              'supplyLevel', 'verified', 'notes', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerified() && isValidId(feedId) && (
+        existing().clerkId == request.auth.uid || isHubAdmin()
+      );
     }
   }
 }

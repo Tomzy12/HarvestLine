@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -89,6 +90,15 @@ import {
   type PoolVehicleType,
   type SubscriptionFrequency,
   type SubscriptionStatus,
+  type FarmLedgerEntry,
+  type LedgerEntryType,
+  type PriceAlert,
+  type AlertHubKey,
+  type PriceAlertDirection,
+  type PriceAlertChannel,
+  type HubPriceFeed,
+  type FeedHubKey,
+  type HubSupplyLevel,
 } from './types/marketplace';
 import {
   HERO_HARVEST_IMAGE,
@@ -139,6 +149,7 @@ import {
   type HarvestPreOrderOffer,
   type SubscriptionPlanTemplate,
 } from './data/subscriptionsAndPools';
+import { buildStarterHubMorningFeeds } from './data/hubMorningFeeds';
 import { SITE_CONTACT } from './config/siteContact';
 import { useCurrency } from './context/CurrencyContext';
 import { useLanguage } from './context/LanguageContext';
@@ -259,6 +270,12 @@ export default function App() {
   const [farmerPreOrders, setFarmerPreOrders] = useState<HarvestPreOrder[]>([]);
   const [liveFreightPools, setLiveFreightPools] = useState<FreightPool[]>([]);
   const [myPoolMemberships, setMyPoolMemberships] = useState<Record<string, FreightPoolMember>>({});
+
+  // Farm Ledger, Price Alerts & Verified Hub Morning Price Feeds
+  const [ledgerEntries, setLedgerEntries] = useState<FarmLedgerEntry[]>([]);
+  const [priceAlerts, setPriceAlerts] = useState<PriceAlert[]>([]);
+  const [liveHubPriceFeeds, setLiveHubPriceFeeds] = useState<HubPriceFeed[]>([]);
+  const starterHubFeeds = useMemo(() => buildStarterHubMorningFeeds(), []);
 
   // Non-blocking feedback banner
   const [toastMessage, setToastMessage] = useState('');
@@ -1308,6 +1325,278 @@ export default function App() {
       showToast(`Pool ${pool.poolCode} updated to ${nextStatus}.`);
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `freightPools/${pool.id}`);
+    }
+  };
+
+  // --- Farm Ledger Entries (owner-scoped) ---
+  useEffect(() => {
+    if (!authReady || !user) {
+      setLedgerEntries([]);
+      return;
+    }
+    const q = query(
+      collection(db, 'farmLedgerEntries'),
+      where('farmerId', '==', user.uid),
+      limit(200)
+    );
+    return onSnapshot(
+      q,
+      (snap) => {
+        const next: FarmLedgerEntry[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              farmerId: String(data.farmerId || ''),
+              entryType: (data.entryType || 'input_cost') as LedgerEntryType,
+              category: String(data.category || ''),
+              description: String(data.description || ''),
+              entryDate: String(data.entryDate || ''),
+              amountUsd: Number(data.amountUsd || 0),
+              weightKg: typeof data.weightKg === 'number' ? data.weightKg : undefined,
+              cropName: data.cropName ? String(data.cropName) : undefined,
+              orderCode: data.orderCode ? String(data.orderCode) : undefined,
+              createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
+              updatedAtMs: data.updatedAt?.toMillis?.() ?? Date.now(),
+            };
+          })
+          .sort((a, b) => b.entryDate.localeCompare(a.entryDate));
+        setLedgerEntries(next);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'farmLedgerEntries');
+      }
+    );
+  }, [authReady, user]);
+
+  // --- Target Price Alerts (owner-scoped) ---
+  useEffect(() => {
+    if (!authReady || !user) {
+      setPriceAlerts([]);
+      return;
+    }
+    const q = query(
+      collection(db, 'priceAlerts'),
+      where('userId', '==', user.uid),
+      limit(50)
+    );
+    return onSnapshot(
+      q,
+      (snap) => {
+        const next: PriceAlert[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              userId: String(data.userId || ''),
+              commodityId: String(data.commodityId || ''),
+              commodityName: String(data.commodityName || ''),
+              hubKey: (data.hubKey || 'all') as AlertHubKey,
+              unit: (data.unit || 'kg') as ProduceUnit,
+              direction: (data.direction || 'above') as PriceAlertDirection,
+              targetPriceUsd: Number(data.targetPriceUsd || 0),
+              channel: (data.channel || 'in_app') as PriceAlertChannel,
+              status: (data.status || 'active') as PriceAlert['status'],
+              createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
+              updatedAtMs: data.updatedAt?.toMillis?.() ?? Date.now(),
+            };
+          })
+          .sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
+        setPriceAlerts(next);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'priceAlerts');
+      }
+    );
+  }, [authReady, user]);
+
+  // --- Verified Hub Morning Price Feeds (public active list) ---
+  useEffect(() => {
+    const q = query(
+      collection(db, 'hubPriceFeeds'),
+      where('status', '==', 'active'),
+      limit(60)
+    );
+    return onSnapshot(
+      q,
+      (snap) => {
+        const next: HubPriceFeed[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              hubKey: (data.hubKey || 'nairobi') as FeedHubKey,
+              hubName: String(data.hubName || ''),
+              commodityId: String(data.commodityId || ''),
+              commodityName: String(data.commodityName || ''),
+              unit: (data.unit || 'kg') as ProduceUnit,
+              priceDate: String(data.priceDate || ''),
+              morningLowUsd: Number(data.morningLowUsd || 0),
+              morningMidUsd: Number(data.morningMidUsd || 0),
+              morningHighUsd: Number(data.morningHighUsd || 0),
+              supplyLevel: (data.supplyLevel || 'Moderate') as HubSupplyLevel,
+              clerkId: String(data.clerkId || ''),
+              clerkName: String(data.clerkName || ''),
+              verified: Boolean(data.verified),
+              notes: data.notes ? String(data.notes) : undefined,
+              status: (data.status || 'active') as 'active' | 'archived',
+              createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
+              updatedAtMs: data.updatedAt?.toMillis?.() ?? Date.now(),
+            };
+          })
+          .sort((a, b) => {
+            const dCmp = b.priceDate.localeCompare(a.priceDate);
+            if (dCmp !== 0) return dCmp;
+            return (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0);
+          });
+        setLiveHubPriceFeeds(next);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'hubPriceFeeds');
+      }
+    );
+  }, []);
+
+  const combinedHubPriceFeeds = useMemo<HubPriceFeed[]>(() => {
+    return [...liveHubPriceFeeds, ...starterHubFeeds];
+  }, [liveHubPriceFeeds, starterHubFeeds]);
+
+  const handleAddLedgerEntry = async (payload: {
+    entryType: LedgerEntryType;
+    category: string;
+    description: string;
+    entryDate: string;
+    amountUsd: number;
+    weightKg?: number;
+    cropName?: string;
+    orderCode?: string;
+  }) => {
+    if (!user) return;
+    try {
+      await addDoc(collection(db, 'farmLedgerEntries'), {
+        farmerId: user.uid,
+        entryType: payload.entryType,
+        category: payload.category.slice(0, 60),
+        description: payload.description.slice(0, 180),
+        entryDate: payload.entryDate,
+        amountUsd: payload.amountUsd,
+        ...(typeof payload.weightKg === 'number' ? { weightKg: payload.weightKg } : {}),
+        ...(payload.cropName ? { cropName: payload.cropName.slice(0, 80) } : {}),
+        ...(payload.orderCode ? { orderCode: payload.orderCode.slice(0, 24) } : {}),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'farmLedgerEntries');
+      throw error;
+    }
+  };
+
+  const handleDeleteLedgerEntry = async (entryId: string) => {
+    if (!user) return;
+    try {
+      await deleteDoc(doc(db, 'farmLedgerEntries', entryId));
+      showToast('Ledger entry removed.');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `farmLedgerEntries/${entryId}`);
+    }
+  };
+
+  const handleCreatePriceAlert = async (payload: {
+    commodityId: string;
+    commodityName: string;
+    hubKey: AlertHubKey;
+    unit: ProduceUnit;
+    direction: PriceAlertDirection;
+    targetPriceUsd: number;
+    channel: PriceAlertChannel;
+  }) => {
+    if (!user) return;
+    try {
+      await addDoc(collection(db, 'priceAlerts'), {
+        userId: user.uid,
+        commodityId: payload.commodityId,
+        commodityName: payload.commodityName.slice(0, 80),
+        hubKey: payload.hubKey,
+        unit: payload.unit,
+        direction: payload.direction,
+        targetPriceUsd: payload.targetPriceUsd,
+        channel: payload.channel,
+        status: 'active',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'priceAlerts');
+      throw error;
+    }
+  };
+
+  const handleTogglePriceAlert = async (
+    alert: PriceAlert,
+    nextStatus: 'active' | 'paused'
+  ) => {
+    if (!user) return;
+    try {
+      await updateDoc(doc(db, 'priceAlerts', alert.id), {
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      });
+      showToast(`Alert for ${alert.commodityName} ${nextStatus}.`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `priceAlerts/${alert.id}`);
+    }
+  };
+
+  const handleDeletePriceAlert = async (alertId: string) => {
+    if (!user) return;
+    try {
+      await deleteDoc(doc(db, 'priceAlerts', alertId));
+      showToast('Price alert deleted.');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `priceAlerts/${alertId}`);
+    }
+  };
+
+  const handlePostHubPriceFeed = async (payload: {
+    hubKey: FeedHubKey;
+    hubName: string;
+    commodityId: string;
+    commodityName: string;
+    unit: ProduceUnit;
+    morningLowUsd: number;
+    morningMidUsd: number;
+    morningHighUsd: number;
+    supplyLevel: HubSupplyLevel;
+    notes?: string;
+  }) => {
+    if (!user) return;
+    const isVerifiedHubAdmin =
+      user.emailVerified === true &&
+      user.email?.toLowerCase() === 'atangacrisantos@gmail.com';
+    try {
+      await addDoc(collection(db, 'hubPriceFeeds'), {
+        hubKey: payload.hubKey,
+        hubName: payload.hubName.slice(0, 80),
+        commodityId: payload.commodityId,
+        commodityName: payload.commodityName.slice(0, 80),
+        unit: payload.unit,
+        priceDate: new Date().toISOString().slice(0, 10),
+        morningLowUsd: payload.morningLowUsd,
+        morningMidUsd: payload.morningMidUsd,
+        morningHighUsd: payload.morningHighUsd,
+        supplyLevel: payload.supplyLevel,
+        clerkId: user.uid,
+        clerkName: (user.displayName || 'Hub Clerk').slice(0, 80),
+        verified: isVerifiedHubAdmin,
+        ...(payload.notes ? { notes: payload.notes.slice(0, 180) } : {}),
+        status: 'active',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'hubPriceFeeds');
+      throw error;
     }
   };
 
@@ -3492,6 +3781,9 @@ export default function App() {
             catalog={activeCatalog}
             lowBandwidth={lowBandwidth}
             isAuthenticated={Boolean(user)}
+            isOnline={isOnline}
+            hubPriceFeeds={combinedHubPriceFeeds}
+            priceAlerts={priceAlerts}
             onSignInRequest={() => void handleSignIn()}
             onSelectListing={(listing) => setSelectedProduct(listing)}
             onOpenMarketplaceFiltered={(term, category) => {
@@ -3505,6 +3797,10 @@ export default function App() {
               setActiveView('sms');
             }}
             onOpenSellDesk={() => setActiveView('sell')}
+            onCreatePriceAlert={handleCreatePriceAlert}
+            onTogglePriceAlert={handleTogglePriceAlert}
+            onDeletePriceAlert={handleDeletePriceAlert}
+            onPostHubPriceFeed={handlePostHubPriceFeed}
           />
         )}
 
@@ -3635,6 +3931,10 @@ export default function App() {
                 setSelectedProduct(listing);
               }
             }}
+            farmerOrders={farmerOrders}
+            ledgerEntries={ledgerEntries}
+            onAddLedgerEntry={handleAddLedgerEntry}
+            onDeleteLedgerEntry={handleDeleteLedgerEntry}
           />
         )}
         {/* VIEW 5: ABOUT, SERVICES, HELP, CONTACT & ASSISTANT */}
@@ -3876,11 +4176,13 @@ export default function App() {
           setActiveView('sms');
         }}
         onOpenLegalPolicy={(policy) => openSupportSection(policy)}
+        orders={allOrders}
       />
 
       <ProductDetailModal
         listing={selectedProduct}
         lowBandwidth={lowBandwidth}
+        orders={allOrders}
         onClose={() => setSelectedProduct(null)}
         onAddToCart={handleAddToCart}
         onOrderNow={handleOrderNow}

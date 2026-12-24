@@ -516,3 +516,90 @@ export interface FreightPoolMember {
   createdAtMs?: number;
 }
 
+// --- Feature 5: Farmer & Rider Trust Profiles ---
+
+export type TrustVerificationLevel = 'hub_verified' | 'partner_active' | 'new_account';
+
+export interface TrustProfileMetrics {
+  id: string;
+  name: string;
+  role: 'seller' | 'rider';
+  subtitle: string;
+  zone: string;
+  completedDeliveries: number;
+  onTimeRatePct: number;
+  returnClaimRatePct: number;
+  verificationLevel: TrustVerificationLevel;
+  verificationLabel: string;
+  responseHint: string;
+  memberSince: string;
+  specialties: string[];
+  liveOrdersCount: number;
+  liveDeliveredCount: number;
+  liveDisputedCount: number;
+}
+
+// --- Feature 6: Simple Farm Ledger & Co-op / SACCO Statements ---
+
+export type LedgerEntryType = 'input_cost' | 'harvest_log' | 'payout' | 'other_income';
+
+export interface FarmLedgerEntry {
+  id: string;
+  farmerId: string;
+  entryType: LedgerEntryType;
+  category: string;
+  description: string;
+  entryDate: string; // YYYY-MM-DD
+  amountUsd: number;
+  weightKg?: number;
+  cropName?: string;
+  orderCode?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+// --- Feature 7: Daily Price Alerts & Verified Hub Morning Feeds ---
+
+export type FeedHubKey = 'nairobi' | 'nakuru' | 'mombasa' | 'kisumu' | 'eldoret' | 'kisii';
+export type AlertHubKey = 'all' | FeedHubKey;
+export type PriceAlertDirection = 'above' | 'below';
+export type PriceAlertChannel = 'in_app' | 'sms';
+export type PriceAlertStatus = 'active' | 'triggered' | 'paused';
+export type HubSupplyLevel = 'Tight' | 'Moderate' | 'Abundant';
+
+export interface PriceAlert {
+  id: string;
+  userId: string;
+  commodityId: string;
+  commodityName: string;
+  hubKey: AlertHubKey;
+  unit: ProduceUnit;
+  direction: PriceAlertDirection;
+  targetPriceUsd: number;
+  channel: PriceAlertChannel;
+  status: PriceAlertStatus;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface HubPriceFeed {
+  id: string;
+  hubKey: FeedHubKey;
+  hubName: string;
+  commodityId: string;
+  commodityName: string;
+  unit: ProduceUnit;
+  priceDate: string; // YYYY-MM-DD
+  morningLowUsd: number;
+  morningMidUsd: number;
+  morningHighUsd: number;
+  supplyLevel: HubSupplyLevel;
+  clerkId: string;
+  clerkName: string;
+  verified: boolean;
+  notes?: string;
+  status: 'active' | 'archived';
+  createdAtMs?: number;
+  updatedAtMs?: number;
+  isStarterSample?: boolean;
+}

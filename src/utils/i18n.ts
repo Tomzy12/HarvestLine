@@ -169,6 +169,20 @@ export const TRANSLATIONS = {
     statusDelivered: 'Delivered',
     statusDisputed: 'Disputed',
     statusCancelled: 'Cancelled',
+
+    // Trust, Ledger & Price Alerts
+    trustBadgeTitle: 'Trust Profile',
+    trustCompleted: 'Deliveries',
+    trustOnTime: 'On-Time Rate',
+    trustClaimRate: 'Return-Claim Rate',
+    trustHubVerified: 'Hub Verified',
+    ledgerTabTitle: 'Farm Ledger & SACCO',
+    ledgerTitle: 'Simple Farm Ledger & Co-op / SACCO Statement',
+    ledgerDownloadPdf: 'Download Monthly PDF',
+    morningFeedTitle: 'Daily Morning Hub Price Feeds',
+    postMorningPrice: 'Post Morning Price',
+    priceAlertsTitle: 'My Target Price Alerts',
+    createAlertBtn: 'Set Price Alert',
   },
   sw: {
     // Top bar & Navigation
@@ -319,6 +333,20 @@ export const TRANSLATIONS = {
     statusDelivered: 'Imefika',
     statusDisputed: 'Ina Mzozo',
     statusCancelled: 'Imeghairiwa',
+
+    // Trust, Ledger & Price Alerts
+    trustBadgeTitle: 'Wasifu wa Uaminifu',
+    trustCompleted: 'Usafirishaji',
+    trustOnTime: 'Kufika kwa Wakati',
+    trustClaimRate: 'Kiwango cha Madai',
+    trustHubVerified: 'Imethibitishwa',
+    ledgerTabTitle: 'Daftari & SACCO',
+    ledgerTitle: 'Daftari la Shamba & Taarifa ya SACCO / Ushirika',
+    ledgerDownloadPdf: 'Pakua PDF ya Mwezi',
+    morningFeedTitle: 'Bei za Asubuhi kutoka Vituoni',
+    postMorningPrice: 'Weka Bei ya Asubuhi',
+    priceAlertsTitle: 'Arifa Zangu za Bei Lengwa',
+    createAlertBtn: 'Weka Arifa ya Bei',
   },
 } as const;
 

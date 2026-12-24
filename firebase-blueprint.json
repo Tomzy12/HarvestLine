@@ -737,6 +737,73 @@
         "memberId", "memberName", "businessType", "dropoffLandmark",
         "pledgedWeightKg", "produceSummary", "estimatedShare", "createdAt"
       ]
+    },
+    "FarmLedgerEntry": {
+      "title": "FarmLedgerEntry",
+      "description": "Farmer-owned ledger record tracking input costs, harvest weights, payouts, and other farm income for monthly SACCO/co-op statements.",
+      "type": "object",
+      "properties": {
+        "farmerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entryType": { "type": "string", "enum": ["input_cost", "harvest_log", "payout", "other_income"] },
+        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "description": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "entryDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "amountUsd": { "type": "number" },
+        "weightKg": { "type": "number" },
+        "cropName": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "orderCode": { "type": "string", "minLength": 0, "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["farmerId", "entryType", "category", "description", "entryDate", "amountUsd", "createdAt", "updatedAt"]
+    },
+    "PriceAlert": {
+      "title": "PriceAlert",
+      "description": "User-owned target commodity price alert for a selected market hub.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "commodityId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "commodityName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "hubKey": { "type": "string", "enum": ["all", "nairobi", "nakuru", "mombasa", "kisumu", "eldoret", "kisii"] },
+        "unit": { "type": "string", "enum": ["kg", "crate", "sack", "liter", "bunch", "piece"] },
+        "direction": { "type": "string", "enum": ["above", "below"] },
+        "targetPriceUsd": { "type": "number" },
+        "channel": { "type": "string", "enum": ["in_app", "sms"] },
+        "status": { "type": "string", "enum": ["active", "triggered", "paused"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "commodityId", "commodityName", "hubKey", "unit", "direction", "targetPriceUsd", "channel", "status", "createdAt", "updatedAt"]
+    },
+    "HubPriceFeed": {
+      "title": "HubPriceFeed",
+      "description": "Daily morning commodity price feed posted by hub clerks or verified HarvestLine staff.",
+      "type": "object",
+      "properties": {
+        "hubKey": { "type": "string", "enum": ["nairobi", "nakuru", "mombasa", "kisumu", "eldoret", "kisii"] },
+        "hubName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "commodityId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "commodityName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "unit": { "type": "string", "enum": ["kg", "crate", "sack", "liter", "bunch", "piece"] },
+        "priceDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "morningLowUsd": { "type": "number" },
+        "morningMidUsd": { "type": "number" },
+        "morningHighUsd": { "type": "number" },
+        "supplyLevel": { "type": "string", "enum": ["Tight", "Moderate", "Abundant"] },
+        "clerkId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clerkName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "verified": { "type": "boolean" },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 180 },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "hubKey", "hubName", "commodityId", "commodityName", "unit", "priceDate",
+        "morningLowUsd", "morningMidUsd", "morningHighUsd", "supplyLevel",
+        "clerkId", "clerkName", "verified", "status", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -791,6 +858,18 @@
     "/freightPools/{poolId}/members/{memberId}": {
       "schema": { "$ref": "#/entities/FreightPoolMember" },
       "description": "Individual buyer weight pledges inside a freight pool (memberId matches auth UID)."
+    },
+    "/farmLedgerEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/FarmLedgerEntry" },
+      "description": "Owner-scoped farm ledger entries for input costs, harvest weights, and payouts."
+    },
+    "/priceAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/PriceAlert" },
+      "description": "Owner-scoped target commodity price alerts."
+    },
+    "/hubPriceFeeds/{feedId}": {
+      "schema": { "$ref": "#/entities/HubPriceFeed" },
+      "description": "Publicly readable daily morning hub commodity price reports posted by clerks or verified hub staff."
     }
   }
 }
