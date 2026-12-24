@@ -4,6 +4,7 @@ import { APIProvider } from '@vis.gl/react-google-maps';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { CurrencyProvider } from './context/CurrencyContext.tsx';
+import { LanguageProvider } from './context/LanguageContext.tsx';
 import {
   GOOGLE_MAPS_API_KEY,
   HAS_GOOGLE_MAPS_KEY,
@@ -26,9 +27,11 @@ console.error = (...args: unknown[]) => {
 
 const appTree = (
   <ErrorBoundary>
-    <CurrencyProvider>
-      <App />
-    </CurrencyProvider>
+    <LanguageProvider>
+      <CurrencyProvider>
+        <App />
+      </CurrencyProvider>
+    </LanguageProvider>
   </ErrorBoundary>
 );
 

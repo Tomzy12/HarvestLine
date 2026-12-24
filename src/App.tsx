@@ -63,6 +63,7 @@ import {
   type ClaimStatus,
   type DeliveryMode,
   type DeliveryVehicleType,
+  type EscrowStatus,
   type OrderStatus,
   type PackSizeFilter,
   type PaymentMethod,
@@ -118,6 +119,7 @@ import { BuyProduceView } from './components/BuyProduceView';
 import { MarketDataView } from './components/MarketDataView';
 import { SITE_CONTACT } from './config/siteContact';
 import { useCurrency } from './context/CurrencyContext';
+import { useLanguage } from './context/LanguageContext';
 import {
   LocationRoutePicker,
   type ComputedRouteInfo,
@@ -155,6 +157,7 @@ export default function App() {
   const { isOnline, isSlowNetwork } = useOnlineStatus();
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const { currency, setCurrency, formatPrice, formatAltPrice } = useCurrency();
+  const { language, setLanguage, t, categoryLabel, stockLabel } = useLanguage();
 
   const [activeView, setActiveView] = useState<ActiveView>('market');
   const [lowBandwidth, setLowBandwidth] = useState<boolean>(() =>
@@ -583,6 +586,10 @@ export default function App() {
               : undefined,
             paymentMethod: data.paymentMethod as PaymentMethod,
             paymentStatus: data.paymentStatus as PaymentStatus | undefined,
+            escrowStatus: data.escrowStatus as EscrowStatus | undefined,
+            mpesaCheckoutRequestId: data.mpesaCheckoutRequestId
+              ? String(data.mpesaCheckoutRequestId)
+              : undefined,
             paymentReference: data.paymentReference ? String(data.paymentReference) : undefined,
             payerHint: data.payerHint ? String(data.payerHint) : undefined,
             channel: data.channel || 'web',
@@ -670,6 +677,10 @@ export default function App() {
               : undefined,
             paymentMethod: data.paymentMethod as PaymentMethod,
             paymentStatus: data.paymentStatus as PaymentStatus | undefined,
+            escrowStatus: data.escrowStatus as EscrowStatus | undefined,
+            mpesaCheckoutRequestId: data.mpesaCheckoutRequestId
+              ? String(data.mpesaCheckoutRequestId)
+              : undefined,
             paymentReference: data.paymentReference ? String(data.paymentReference) : undefined,
             payerHint: data.payerHint ? String(data.payerHint) : undefined,
             channel: data.channel || 'web',
@@ -859,6 +870,8 @@ export default function App() {
       assignedRiderPhone: q.assignedRiderPhone,
       paymentMethod: q.paymentMethod,
       paymentStatus: q.paymentStatus,
+      escrowStatus: q.escrowStatus,
+      mpesaCheckoutRequestId: q.mpesaCheckoutRequestId,
       paymentReference: q.paymentReference,
       payerHint: q.payerHint,
       channel: q.channel,
@@ -1623,6 +1636,7 @@ export default function App() {
     }
 
     try {
+      const escrowHeld = order.escrowStatus === 'held';
       if (isFarmer) {
         await updateDoc(orderRef, {
           status: nextStatus,
@@ -1630,16 +1644,33 @@ export default function App() {
           ...(nextStatus === 'delivered' && order.handoverPinHash && handoverPinAttempt
             ? { handoverPinSubmitted: handoverPinAttempt.trim() }
             : {}),
+          ...(nextStatus === 'delivered' && escrowHeld
+            ? { escrowStatus: 'released', paymentStatus: 'paid' }
+            : {}),
           updatedAt: serverTimestamp(),
         });
       } else {
         await updateDoc(orderRef, {
           status: nextStatus,
           ...(deliveryNote !== undefined ? { deliveryNote } : {}),
+          ...(nextStatus === 'delivered' && escrowHeld
+            ? { escrowStatus: 'released', paymentStatus: 'paid' }
+            : {}),
+          ...(nextStatus === 'disputed' && escrowHeld
+            ? { escrowStatus: 'refund_pending' }
+            : {}),
           updatedAt: serverTimestamp(),
         });
       }
-      showToast(`Order ${order.orderCode} updated to ${nextStatus.replace('_', ' ')}.`);
+      if (nextStatus === 'delivered' && escrowHeld) {
+        showToast(
+          language === 'sw'
+            ? `Oda ${order.orderCode} imekamilika na malipo ya Escrow yametumwa kwa mkulima.`
+            : `Order ${order.orderCode} delivered and escrow funds released to farmer.`
+        );
+      } else {
+        showToast(`Order ${order.orderCode} updated to ${nextStatus.replace('_', ' ')}.`);
+      }
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `orders/${order.id}`);
     }
@@ -1703,6 +1734,7 @@ export default function App() {
       ) {
         await updateDoc(doc(db, 'orders', order.id), {
           status: 'disputed',
+          ...(order.escrowStatus === 'held' ? { escrowStatus: 'refund_pending' } : {}),
           deliveryNote: `Return/reject claim filed: ${payload.reason.replace(/_/g, ' ')}`.slice(
             0,
             160
@@ -1799,6 +1831,39 @@ export default function App() {
         updatedAt: serverTimestamp(),
       });
       showToast(`Confirmed ${order.paymentMethod} payment received for ${order.orderCode}.`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `orders/${order.id}`);
+    }
+  };
+
+  const handleConfirmEscrowHold = async (
+    order: ProduceOrder,
+    receiptCode: string,
+    checkoutRequestId: string
+  ) => {
+    if (!user) return;
+    const normalizedRef = receiptCode
+      .trim()
+      .toUpperCase()
+      .slice(0, BLUEPRINT_LIMITS.maxPaymentRefLength);
+    const cleanCheckoutId = checkoutRequestId
+      .trim()
+      .slice(0, BLUEPRINT_LIMITS.maxCheckoutRequestIdLength);
+    try {
+      await updateDoc(doc(db, 'orders', order.id), {
+        paymentStatus: 'escrow_held',
+        escrowStatus: 'held',
+        paymentReference: normalizedRef,
+        ...(BLUEPRINT_LIMITS.checkoutRequestIdPattern.test(cleanCheckoutId)
+          ? { mpesaCheckoutRequestId: cleanCheckoutId }
+          : {}),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(
+        language === 'sw'
+          ? `Malipo ${normalizedRef} yamehifadhiwa kwenye Escrow kwa oda ${order.orderCode}.`
+          : `M-Pesa ${normalizedRef} locked in escrow for order ${order.orderCode}.`
+      );
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `orders/${order.id}`);
     }
@@ -2089,17 +2154,17 @@ export default function App() {
           {/* Zone 2: Concise single-line nav links + Ask Assistant beside Support */}
           <nav
             aria-label="Primary Navigation"
-            className="hidden md:flex items-center gap-3.5 lg:gap-5 text-xs lg:text-sm font-medium text-[#4B5B51]"
+            className="hidden md:flex items-center gap-3 lg:gap-4 text-xs lg:text-sm font-medium text-[#4B5B51]"
           >
             {(
               [
-                { id: 'market', label: 'Market' },
-                { id: 'prices', label: 'Prices' },
-                { id: 'buy', label: 'Buy Produce' },
-                { id: 'orders', label: 'Orders' },
-                { id: 'sms', label: 'SMS Desk' },
-                { id: 'sell', label: 'Sell Produce' },
-                { id: 'support', label: 'Support' },
+                { id: 'market', label: t('navMarket') },
+                { id: 'prices', label: t('navPrices') },
+                { id: 'buy', label: t('navBuy') },
+                { id: 'orders', label: t('navOrders') },
+                { id: 'sms', label: t('navSms') },
+                { id: 'sell', label: t('navSell') },
+                { id: 'support', label: t('navSupport') },
               ] as const
             ).map((navItem) => (
               <button
@@ -2118,15 +2183,35 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsAssistantModalOpen(true)}
-              className="py-1 whitespace-nowrap shrink-0 border-b-2 border-transparent text-[#1B6B3A] font-semibold hover:text-[#14532D] hover:border-[#1B6B3A] transition-colors inline-flex items-center gap-1.5"
+              className="py-1 whitespace-nowrap shrink-0 border-b-2 border-transparent text-[#1B6B3A] font-semibold hover:text-[#14532D] hover:border-[#1B6B3A] transition-colors inline-flex items-center gap-1"
             >
               <Bot className="w-3.5 h-3.5 shrink-0" />
-              <span>Ask Assistant</span>
+              <span>{t('navAssistant')}</span>
             </button>
           </nav>
 
-          {/* Zone 3: Currency switch + primary cart action */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Zone 3: Language + Currency switches + primary cart action */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div
+              role="group"
+              aria-label="Language"
+              className="inline-flex items-center p-0.5 rounded-lg border border-[#DCE3DA] bg-[#F8FAF7]"
+            >
+              {(['en', 'sw'] as const).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => setLanguage(code)}
+                  className={`min-h-[34px] px-2 py-1 rounded-md text-[11px] font-mono font-bold uppercase transition-colors whitespace-nowrap ${
+                    language === code
+                      ? 'bg-[#1B6B3A] text-white'
+                      : 'text-[#4B5B51] hover:text-[#14281D]'
+                  }`}
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
             <div
               role="group"
               aria-label="Display currency"
@@ -2137,7 +2222,7 @@ export default function App() {
                   key={code}
                   type="button"
                   onClick={() => setCurrency(code)}
-                  className={`min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-mono font-bold transition-colors whitespace-nowrap ${
+                  className={`min-h-[34px] px-2 py-1 rounded-md text-[11px] font-mono font-bold transition-colors whitespace-nowrap ${
                     currency === code
                       ? 'bg-[#14281D] text-white'
                       : 'text-[#4B5B51] hover:text-[#14281D]'
@@ -2150,11 +2235,11 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsCartOpen(true)}
-              className="min-h-[40px] md:min-h-[44px] px-3.5 md:px-4 py-2 rounded-xl bg-[#1B6B3A] text-white text-xs md:text-sm font-semibold hover:bg-[#14532D] transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+              className="min-h-[40px] md:min-h-[44px] px-3 md:px-4 py-2 rounded-xl bg-[#1B6B3A] text-white text-xs md:text-sm font-semibold hover:bg-[#14532D] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <ShoppingBag className="w-4 h-4" />
               <span className="tabular-nums">
-                <span className="hidden sm:inline">Order </span>Bag ({cartCount})
+                <span className="hidden sm:inline">{t('orderBagFull')}</span>{t('orderBag')} ({cartCount})
               </span>
             </button>
           </div>
@@ -2169,7 +2254,7 @@ export default function App() {
             {!isOnline && (
               <span className="inline-flex items-center gap-1.5 font-semibold text-[#7A4100] bg-[#FEF7EC] border border-[#F5D0A9] px-3 py-1.5 rounded-lg">
                 <WifiOff className="w-3.5 h-3.5" />
-                <span>Offline Mode · Cached catalog &amp; local SMS queue active</span>
+                <span>{t('offlineMode')}</span>
               </span>
             )}
 
@@ -2183,9 +2268,7 @@ export default function App() {
               }`}
             >
               <SignalLow className="w-3.5 h-3.5" />
-              <span>
-                {lowBandwidth ? 'Low-Bandwidth Lite: On (0 KB Images)' : 'Switch to Low-Bandwidth Mode'}
-              </span>
+              <span>{lowBandwidth ? t('liteOn') : t('liteOff')}</span>
             </button>
 
             {offlineQueue.length > 0 && (
@@ -2204,7 +2287,7 @@ export default function App() {
               className="min-h-[40px] px-3.5 py-1.5 rounded-lg border border-[#DCE3DA] bg-white text-[#14281D] font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
             >
               <Truck className="w-3.5 h-3.5 text-[#1B6B3A]" />
-              <span>Track Order</span>
+              <span>{t('trackOrder')}</span>
             </button>
 
             <button
@@ -2217,7 +2300,7 @@ export default function App() {
               }`}
             >
               <TrendingUp className="w-3.5 h-3.5 text-[#1B6B3A]" />
-              <span>Market Prices</span>
+              <span>{t('marketPrices')}</span>
             </button>
 
             <button
@@ -2237,7 +2320,7 @@ export default function App() {
                     ? `To: ${userLocation.label}`
                     : pickupLocation?.label
                       ? `From: ${pickupLocation.label}`
-                      : 'Set Route (From → To)'}
+                      : t('setRoute')}
               </span>
             </button>
 
@@ -2247,7 +2330,7 @@ export default function App() {
               className="md:hidden min-h-[40px] px-3.5 py-1.5 rounded-lg border border-[#DCE3DA] bg-white text-[#14281D] font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
             >
               <Bot className="w-3.5 h-3.5 text-[#1B6B3A]" />
-              <span>Ask Assistant</span>
+              <span>{t('navAssistant')}</span>
             </button>
           </div>
 
@@ -2259,7 +2342,7 @@ export default function App() {
                 className="min-h-[40px] px-3 py-1.5 rounded-lg border border-[#DCE3DA] bg-white text-[#14281D] font-semibold hover:bg-[#F1F5EF] inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5 text-[#1B6B3A]" />
-                <span>Install App</span>
+                <span>{t('installApp')}</span>
               </button>
             )}
 
@@ -2269,7 +2352,7 @@ export default function App() {
                 onClick={() => setShowIOSInstallModal(true)}
                 className="min-h-[40px] px-3 py-1.5 rounded-lg border border-[#DCE3DA] bg-white text-[#14281D] font-semibold hover:bg-[#F1F5EF] whitespace-nowrap"
               >
-                Install on iPhone
+                {t('installIOS')}
               </button>
             )}
 
@@ -2284,7 +2367,7 @@ export default function App() {
                   className="min-h-[40px] px-3 py-1.5 rounded-lg border border-[#DCE3DA] bg-white text-[#35473D] font-semibold hover:bg-[#F1F5EF] inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign Out</span>
+                  <span>{t('signOut')}</span>
                 </button>
               </div>
             ) : (
@@ -2295,7 +2378,7 @@ export default function App() {
                 className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-[#14281D] text-white font-semibold hover:bg-[#1B6B3A] disabled:opacity-50 inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <LogIn className="w-3.5 h-3.5" />
-                <span>Sign In</span>
+                <span>{t('signIn')}</span>
               </button>
             )}
           </div>
@@ -2334,13 +2417,13 @@ export default function App() {
             <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
               <div className="lg:col-span-6 flex flex-col justify-center space-y-5 py-2">
                 <p className="text-xs font-semibold text-[#1B6B3A]">
-                  Urban Doorstep Groceries · Rural Online &amp; SMS Access
+                  {t('heroKicker')}
                 </p>
                 <h1 className="font-display text-3xl sm:text-4xl lg:text-[2.85rem] font-bold text-[#14281D] leading-[1.12] tracking-tight text-balance">
-                  Fresh farm groceries delivered to your doorstep—or ordered by SMS
+                  {t('heroTitle')}
                 </h1>
                 <p className="text-base text-[#4B5B51] leading-relaxed max-w-xl">
-                  Tap Order Now on any harvest to jump straight into doorstep delivery checkout with M-Pesa, Airtel Money, or Cash on Delivery—or switch to zero-image Lite Mode and offline SMS shortcodes anywhere.
+                  {t('heroSubtitle')}
                 </p>
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   <a
@@ -2348,7 +2431,7 @@ export default function App() {
                     className="min-h-[48px] px-6 py-3 rounded-xl bg-[#1B6B3A] text-white text-sm font-semibold hover:bg-[#14532D] transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
                   >
                     <Truck className="w-4 h-4" />
-                    <span>Shop &amp; Express Checkout</span>
+                    <span>{t('heroShopBtn')}</span>
                   </a>
                   {cartCount > 0 && (
                     <button
@@ -2360,7 +2443,7 @@ export default function App() {
                       className="min-h-[48px] px-5 py-3 rounded-xl bg-[#14281D] text-white text-sm font-semibold hover:bg-[#1B6B3A] transition-colors inline-flex items-center gap-2 whitespace-nowrap tabular-nums"
                     >
                       <ShoppingBag className="w-4 h-4" />
-                      <span>Checkout Bag ({cartCount})</span>
+                      <span>{t('heroCheckoutBag')} ({cartCount})</span>
                     </button>
                   )}
                   <button
@@ -2369,7 +2452,7 @@ export default function App() {
                     className="min-h-[48px] px-5 py-3 rounded-xl border border-[#DCE3DA] bg-white text-[#14281D] text-sm font-semibold hover:bg-[#F1F5EF] transition-colors inline-flex items-center gap-2 whitespace-nowrap"
                   >
                     <MessageSquare className="w-4 h-4 text-[#1B6B3A]" />
-                    <span>Order via Offline SMS</span>
+                    <span>{t('heroSmsBtn')}</span>
                   </button>
                 </div>
               </div>
@@ -2382,10 +2465,10 @@ export default function App() {
                         Low-Bandwidth Rural Directory
                       </p>
                       <h2 className="mt-1 font-display text-2xl font-bold text-[#14281D]">
-                        Zero-Image Fast Browse Active
+                        {t('liteTitle')}
                       </h2>
                       <p className="mt-2 text-sm text-[#4B5B51] leading-relaxed">
-                        Photos are suppressed to save mobile data. Tap any produce row below to add to bag, or text an SMS code directly.
+                        {t('liteDesc')}
                       </p>
                     </div>
                     <div className="pt-4 border-t border-[#E4EAE2] grid grid-cols-2 gap-4 text-xs">
@@ -2419,27 +2502,27 @@ export default function App() {
             {/* 4-Column Marketplace Strip */}
             <section className="grid grid-cols-2 lg:grid-cols-4 gap-4 border-y border-[#DCE3DA] py-5">
               <div>
-                <p className="text-xs text-[#526058]">Active Farm Harvests</p>
+                <p className="text-xs text-[#526058]">{t('kpiLots')}</p>
                 <p className="mt-1 font-mono text-xl font-bold tabular-nums text-[#14281D]">
-                  {activeCatalog.length} Lots Ready
+                  {activeCatalog.length} {t('kpiLotsSuffix')}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-[#526058]">Delivery Channels</p>
+                <p className="text-xs text-[#526058]">{t('kpiChannels')}</p>
                 <p className="mt-1 font-mono text-xl font-bold tabular-nums text-[#14281D]">
-                  Doorstep &amp; 3 Hubs
+                  {t('kpiChannelsVal')}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-[#526058]">2G SMS Order Size</p>
+                <p className="text-xs text-[#526058]">{t('kpiSms')}</p>
                 <p className="mt-1 font-mono text-xl font-bold tabular-nums text-[#14281D]">
-                  &le; 160 Chars
+                  {t('kpiSmsVal')}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-[#526058]">Payment Options</p>
-                <p className="mt-1 font-mono text-xl font-bold tabular-nums text-[#14281D]">
-                  M-Pesa · Airtel · COD
+                <p className="text-xs text-[#526058]">{t('kpiPay')}</p>
+                <p className="mt-1 font-mono text-lg sm:text-xl font-bold tabular-nums text-[#14281D]">
+                  {t('kpiPayVal')}
                 </p>
               </div>
             </section>
@@ -2469,7 +2552,7 @@ export default function App() {
                       type="search"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search tomatoes, maize, tilapia, Central Hub, or PFSP..."
+                      placeholder={t('searchPlaceholder')}
                       className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm bg-white border border-[#DCE3DA] rounded-xl text-[#14281D] focus:outline-none focus:ring-2 focus:ring-[#1B6B3A]"
                     />
                   </div>
@@ -2481,9 +2564,9 @@ export default function App() {
                   >
                     {(
                       [
-                        { id: 'all', label: 'All Sizes' },
-                        { id: 'small_pack', label: 'Small Packs' },
-                        { id: 'bulk', label: 'Bulk Lots' },
+                        { id: 'all', label: t('sizeAll') },
+                        { id: 'small_pack', label: t('sizeSmall') },
+                        { id: 'bulk', label: t('sizeBulk') },
                       ] as const
                     ).map((size) => (
                       <button
@@ -2514,7 +2597,7 @@ export default function App() {
                           : 'bg-white border border-[#DCE3DA] text-[#35473D] hover:bg-[#F1F5EF]'
                       }`}
                     >
-                      {cat}
+                      {categoryLabel(cat)}
                     </button>
                   ))}
                 </div>
@@ -2523,7 +2606,7 @@ export default function App() {
               {filteredCatalog.length === 0 ? (
                 <div className="bg-white border border-[#DCE3DA] rounded-2xl p-10 text-center">
                   <p className="text-base font-semibold text-[#14281D]">
-                    No produce matches your current filters
+                    {t('noProduceMatch')}
                   </p>
                   <button
                     type="button"
@@ -2534,7 +2617,7 @@ export default function App() {
                     }}
                     className="mt-3 min-h-[44px] px-4 py-2 rounded-xl border border-[#DCE3DA] text-xs font-semibold text-[#1B6B3A] hover:bg-[#F8FAF7]"
                   >
-                    Reset Filters
+                    {t('resetFilters')}
                   </button>
                 </div>
               ) : lowBandwidth ? (
@@ -2571,8 +2654,8 @@ export default function App() {
                               }`}
                             >
                               {isOut
-                                ? 'Out of Stock'
-                                : `${stock.label} (${item.availableQty} ${item.unit})`}
+                                ? t('outOfStock')
+                                : `${stockLabel(stock.state)} (${item.availableQty} ${item.unit})`}
                             </span>
                           </div>
                           <p className="mt-0.5 text-base font-semibold text-[#14281D] truncate">
@@ -2595,7 +2678,7 @@ export default function App() {
                               disabled
                               className="min-h-[44px] px-4 py-2 rounded-xl bg-[#9BA89E] text-white text-xs font-semibold cursor-not-allowed whitespace-nowrap"
                             >
-                              Out of Stock
+                              {t('outOfStock')}
                             </button>
                           ) : cartEntry ? (
                             <div className="inline-flex items-center border border-[#1B6B3A] rounded-xl bg-[#EDF5F0]">
@@ -2638,7 +2721,7 @@ export default function App() {
                               className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B6B3A] text-white text-xs font-semibold hover:bg-[#14532D] inline-flex items-center gap-1.5 whitespace-nowrap"
                             >
                               <Plus className="w-3.5 h-3.5 shrink-0" />
-                              <span>Add {item.minOrderQty} {item.unit}</span>
+                              <span>{t('addPrefix')} {item.minOrderQty} {item.unit}</span>
                             </button>
                           )}
                         </div>
@@ -2675,7 +2758,7 @@ export default function App() {
 
                           <div className="p-4 pb-2 space-y-1.5">
                             <div className="text-xs text-[#526058] truncate">
-                              <span>{item.category}</span>
+                              <span>{categoryLabel(item.category)}</span>
                               <span aria-hidden="true" className="mx-1.5">·</span>
                               <span>{item.district}</span>
                               <span aria-hidden="true" className="mx-1.5">·</span>
@@ -2729,8 +2812,8 @@ export default function App() {
                               }`}
                             >
                               {isOut
-                                ? 'Out of Stock'
-                                : `${stock.label} · ${item.availableQty} ${item.unit}`}
+                                ? t('outOfStock')
+                                : `${stockLabel(stock.state)} · ${item.availableQty} ${item.unit}`}
                             </p>
                           </div>
 
@@ -2740,7 +2823,7 @@ export default function App() {
                               disabled
                               className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#9BA89E] text-white text-xs font-semibold cursor-not-allowed whitespace-nowrap"
                             >
-                              Out of Stock
+                              {t('outOfStock')}
                             </button>
                           ) : cartEntry ? (
                             <div className="flex items-center gap-2">
@@ -2793,14 +2876,14 @@ export default function App() {
                                 className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-[#1B6B3A] text-white text-xs font-semibold hover:bg-[#14532D] transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                               >
                                 <Plus className="w-3.5 h-3.5 shrink-0" />
-                                <span>Add {item.minOrderQty} {item.unit} to Cart</span>
+                                <span>{t('addPrefix')} {item.minOrderQty} {item.unit} {t('toCartSuffix')}</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setSelectedProduct(item)}
                                 className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#DCE3DA] bg-white text-[#14281D] text-xs font-semibold hover:bg-[#F1F5EF] transition-colors whitespace-nowrap"
                               >
-                                Details
+                                {t('details')}
                               </button>
                             </div>
                           )}
@@ -2935,6 +3018,8 @@ export default function App() {
             onUpdateLandmark={handleUpdateLandmark}
             onSubmitPaymentReceipt={handleSubmitPaymentReceipt}
             onConfirmPaymentReceived={handleConfirmPaymentReceived}
+            onConfirmEscrowHold={handleConfirmEscrowHold}
+            defaultPhone={savedPhone}
             onSendMessage={handleSendOrderMessage}
             onCoSignAgreement={handleCoSignAgreement}
             onSubmitReturnClaim={handleSubmitReturnClaim}
@@ -3023,7 +3108,7 @@ export default function App() {
                 lowBandwidth={lowBandwidth}
                 wordmarkClassName="font-display text-sm font-bold text-[#14281D]"
               />
-              <span>— Direct Farm Produce &amp; Rural SMS Marketplace</span>
+              <span>— {t('footerTagline')}</span>
             </span>
             <div className="flex flex-wrap items-center gap-5">
               <button
@@ -3031,90 +3116,90 @@ export default function App() {
                 onClick={() => openSupportSection('about')}
                 className="hover:text-[#14281D]"
               >
-                About
+                {t('footerAbout')}
               </button>
               <button
                 type="button"
                 onClick={() => openSupportSection('services')}
                 className="hover:text-[#14281D]"
               >
-                Services
+                {t('footerServices')}
               </button>
               <button
                 type="button"
                 onClick={() => openSupportSection('help')}
                 className="hover:text-[#14281D]"
               >
-                Help &amp; FAQ
+                {t('footerHelp')}
               </button>
               <button
                 type="button"
                 onClick={() => openSupportSection('contact')}
                 className="hover:text-[#14281D]"
               >
-                Contact Us
+                {t('footerContact')}
               </button>
               <button
                 type="button"
                 onClick={() => openSupportSection('assistant')}
                 className="hover:text-[#14281D]"
               >
-                Assistant
+                {t('footerAssistant')}
               </button>
               <button
                 type="button"
                 onClick={() => setActiveView('sms')}
                 className="hover:text-[#14281D]"
               >
-                SMS Shortcodes
+                {t('footerSms')}
               </button>
               <button
                 type="button"
                 onClick={() => setActiveView('prices')}
                 className="hover:text-[#14281D]"
               >
-                Market Prices
+                {t('footerPrices')}
               </button>
               <button
                 type="button"
                 onClick={() => setActiveView('buy')}
                 className="hover:text-[#14281D]"
               >
-                Buy Produce
+                {t('footerBuy')}
               </button>
               <button
                 type="button"
                 onClick={() => setActiveView('sell')}
                 className="hover:text-[#14281D]"
               >
-                Farmer Portal
+                {t('footerSell')}
               </button>
               <button
                 type="button"
                 onClick={() => openSupportSection('returns')}
                 className="hover:text-[#14281D]"
               >
-                Return Policy
+                {t('footerReturns')}
               </button>
               <button
                 type="button"
                 onClick={() => openSupportSection('terms')}
                 className="hover:text-[#14281D]"
               >
-                Terms of Use
+                {t('footerTerms')}
               </button>
               <button
                 type="button"
                 onClick={() => openSupportSection('privacy')}
                 className="hover:text-[#14281D]"
               >
-                Privacy Policy
+                {t('footerPrivacy')}
               </button>
             </div>
           </div>
 
           <div className="md:pt-3 md:border-t md:border-[#E4EAE2] flex items-center justify-center sm:justify-between text-[11px] text-[#526058] text-center sm:text-left">
-            <p>&copy; 2026 {SITE_CONTACT.legalEntityName}. All rights reserved.</p>
+            <p>&copy; 2026 {SITE_CONTACT.legalEntityName}. {t('rightsReserved')}</p>
           </div>
         </div>
       </footer>
@@ -3126,12 +3211,12 @@ export default function App() {
       >
         {(
           [
-            { id: 'market', label: 'Market', Icon: Store },
-            { id: 'buy', label: 'Buy', Icon: ShoppingCart },
-            { id: 'orders', label: 'Orders', Icon: ClipboardList },
-            { id: 'sms', label: 'SMS', Icon: MessageSquare },
-            { id: 'sell', label: 'Sell', Icon: Sprout },
-            { id: 'support', label: 'Help', Icon: LifeBuoy },
+            { id: 'market', label: t('mobMarket'), Icon: Store },
+            { id: 'buy', label: t('mobBuy'), Icon: ShoppingCart },
+            { id: 'orders', label: t('mobOrders'), Icon: ClipboardList },
+            { id: 'sms', label: t('mobSms'), Icon: MessageSquare },
+            { id: 'sell', label: t('mobSell'), Icon: Sprout },
+            { id: 'support', label: t('mobSupport'), Icon: LifeBuoy },
           ] as const
         ).map(({ id, label, Icon }) => {
           const active = activeView === id;
@@ -3168,7 +3253,7 @@ export default function App() {
             <span className="inline-flex items-center gap-2.5 text-sm font-semibold">
               <ShoppingBag className="w-4 h-4 text-[#A7E3B6]" />
               <span>
-                {cart.length} {cart.length === 1 ? 'item' : 'items'} in cart
+                {cart.length} {cart.length === 1 ? t('itemInCart') : t('itemsInCart')}
               </span>
             </span>
             <span className="inline-flex items-center gap-3">
@@ -3181,7 +3266,7 @@ export default function App() {
                 )}
               </span>
               <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-[#1B6B3A] text-white whitespace-nowrap">
-                Checkout &rarr;
+                {t('checkoutArrow')}
               </span>
             </span>
           </button>

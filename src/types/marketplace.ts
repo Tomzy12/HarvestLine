@@ -26,8 +26,16 @@ export type PaymentMethod =
 export type PaymentStatus =
   | 'awaiting_payment'
   | 'receipt_submitted'
+  | 'escrow_held'
   | 'paid'
   | 'cod_due';
+
+export type EscrowStatus =
+  | 'none'
+  | 'held'
+  | 'released'
+  | 'refund_pending'
+  | 'refunded';
 
 export type OrderStatus =
   | 'pending'
@@ -47,6 +55,7 @@ export const BLUEPRINT_LIMITS = {
   shortcodePattern: /^[A-Z0-9]{3,10}$/,
   orderCodePattern: /^[A-Z0-9-]+$/,
   phonePattern: /^[+0-9\s\-()]{7,24}$/,
+  checkoutRequestIdPattern: /^[a-zA-Z0-9_-]+$/,
   maxNameLength: 80,
   maxFarmNameLength: 100,
   maxDistrictLength: 80,
@@ -59,6 +68,7 @@ export const BLUEPRINT_LIMITS = {
   maxMessageLength: 320,
   maxSmsLength: 160,
   maxPaymentRefLength: 64,
+  maxCheckoutRequestIdLength: 80,
   maxPayerHintLength: 24,
   maxOrderItems: 10,
   maxContactChannelLength: 80,
@@ -327,6 +337,8 @@ export interface ProduceOrder {
   assignedRiderPhone?: string;
   paymentMethod: PaymentMethod;
   paymentStatus?: PaymentStatus;
+  escrowStatus?: EscrowStatus;
+  mpesaCheckoutRequestId?: string;
   paymentReference?: string;
   payerHint?: string;
   channel: OrderChannel;
@@ -393,6 +405,8 @@ export interface QueuedOfflineOrder {
   assignedRiderPhone?: string;
   paymentMethod: PaymentMethod;
   paymentStatus?: PaymentStatus;
+  escrowStatus?: EscrowStatus;
+  mpesaCheckoutRequestId?: string;
   paymentReference?: string;
   payerHint?: string;
   buyerName: string;

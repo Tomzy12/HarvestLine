@@ -116,7 +116,7 @@ service cloud.firestore {
           'pickupPointNote', 'deliveryVehicle', 'deliveryDistanceKm',
           'deliveryWeightKg', 'deliveryFee', 'assignedRiderName',
           'assignedRiderVehiclePlate', 'assignedRiderPhone',
-          'paymentMethod', 'paymentStatus',
+          'paymentMethod', 'paymentStatus', 'escrowStatus', 'mpesaCheckoutRequestId',
           'paymentReference', 'payerHint', 'channel', 'status',
           'deliveryNote', 'handoverPinHash', 'handoverPinSubmitted',
           'agreementTier', 'agreementVersion', 'buyerAgreementAccepted', 'sellerAgreementAccepted',
@@ -145,7 +145,9 @@ service cloud.firestore {
         && (!('assignedRiderVehiclePlate' in data) || (data.assignedRiderVehiclePlate is string && data.assignedRiderVehiclePlate.size() >= 1 && data.assignedRiderVehiclePlate.size() <= 24))
         && (!('assignedRiderPhone' in data) || (data.assignedRiderPhone is string && data.assignedRiderPhone.size() >= 7 && data.assignedRiderPhone.size() <= 24 && data.assignedRiderPhone.matches('^[+0-9\\s\\-()]{7,24}$')))
         && data.paymentMethod in ['M-Pesa', 'Airtel Money', 'Cash on Delivery', 'Mobile Money']
-        && (!('paymentStatus' in data) || data.paymentStatus in ['awaiting_payment', 'receipt_submitted', 'paid', 'cod_due'])
+        && (!('paymentStatus' in data) || data.paymentStatus in ['awaiting_payment', 'receipt_submitted', 'escrow_held', 'paid', 'cod_due'])
+        && (!('escrowStatus' in data) || data.escrowStatus in ['none', 'held', 'released', 'refund_pending', 'refunded'])
+        && (!('mpesaCheckoutRequestId' in data) || (data.mpesaCheckoutRequestId is string && data.mpesaCheckoutRequestId.size() >= 1 && data.mpesaCheckoutRequestId.size() <= 80 && data.mpesaCheckoutRequestId.matches('^[a-zA-Z0-9_\\-]+$')))
         && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 64))
         && (!('payerHint' in data) || (data.payerHint is string && data.payerHint.size() <= 24))
         && data.channel in ['web', 'sms', 'offline_sync']
@@ -320,6 +322,7 @@ service cloud.firestore {
         && incoming().status == 'pending'
         && !('handoverPinSubmitted' in incoming())
         && (!('sellerAgreementAccepted' in incoming()) || incoming().sellerAgreementAccepted == false)
+        && (!('escrowStatus' in incoming()) || incoming().escrowStatus in ['none', 'held'])
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerified() && isValidId(orderId)
@@ -337,8 +340,21 @@ service cloud.firestore {
             existing().farmerId == request.auth.uid
             && incoming().status in ['confirmed', 'packed', 'in_transit', 'delivered', 'disputed']
             && (incoming().status != 'delivered' || isFarmerHandoverPinValid(incoming(), existing()))
+            && (
+              !('escrowStatus' in existing())
+              || existing().escrowStatus != 'held'
+              || (
+                (!('escrowStatus' in incoming()) || incoming().escrowStatus == existing().escrowStatus)
+                && (!('paymentStatus' in incoming()) || incoming().paymentStatus == existing().paymentStatus)
+              )
+              || (
+                incoming().escrowStatus == 'released'
+                && incoming().status == 'delivered'
+                && isFarmerHandoverPinValid(incoming(), existing())
+              )
+            )
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'status', 'deliveryNote', 'paymentStatus', 'handoverPinSubmitted',
+              'status', 'deliveryNote', 'paymentStatus', 'escrowStatus', 'handoverPinSubmitted',
               'assignedRiderName', 'assignedRiderVehiclePlate', 'assignedRiderPhone',
               'sellerAgreementAccepted',
               'updatedAt'
@@ -351,15 +367,22 @@ service cloud.firestore {
             existing().buyerId == request.auth.uid
             && incoming().status in ['delivered', 'disputed', 'cancelled']
             && (incoming().status != 'cancelled' || existing().status == 'pending')
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveryNote', 'updatedAt'])
+            && (!('escrowStatus' in incoming()) || incoming().escrowStatus in ['none', 'held', 'released', 'refund_pending'])
+            && (
+              !('escrowStatus' in incoming())
+              || incoming().escrowStatus != 'released'
+              || incoming().status == 'delivered'
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveryNote', 'paymentStatus', 'escrowStatus', 'updatedAt'])
           ) || (
             existing().buyerId == request.auth.uid
             && existing().status in ['pending', 'confirmed']
             && incoming().diff(existing()).affectedKeys().hasOnly(['deliveryLandmark', 'updatedAt'])
           ) || (
             existing().buyerId == request.auth.uid
-            && incoming().paymentStatus in ['awaiting_payment', 'receipt_submitted']
-            && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paymentReference', 'updatedAt'])
+            && incoming().paymentStatus in ['awaiting_payment', 'receipt_submitted', 'escrow_held']
+            && (!('escrowStatus' in incoming()) || incoming().escrowStatus in ['none', 'held'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paymentReference', 'mpesaCheckoutRequestId', 'escrowStatus', 'updatedAt'])
           )
         );
 

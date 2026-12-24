@@ -40,6 +40,7 @@ import { QrCodeImage } from './QrCodeImage';
 import { QrScannerModal } from './QrScannerModal';
 import { SealedCrateTagsModal } from './SealedCrateTagsModal';
 import { ReturnProductsFormModal } from './ReturnProductsFormModal';
+import { MpesaStkPushModal } from './MpesaStkPushModal';
 import { getLocalHandoverPin } from '../utils/handoverCrypto';
 import { VEHICLE_LABEL_MAP } from '../utils/riderMatching';
 import {
@@ -52,6 +53,7 @@ import {
   isBulkOrder,
 } from '../utils/tradeAgreement';
 import { useCurrency } from '../context/CurrencyContext';
+import { useLanguage } from '../context/LanguageContext';
 import {
   BLUEPRINT_LIMITS,
   MOBILE_MONEY_CHANNELS,
@@ -83,7 +85,13 @@ interface OrdersAndChatViewProps {
     order: ProduceOrder,
     receiptCode: string
   ) => Promise<void>;
+  onConfirmEscrowHold?: (
+    order: ProduceOrder,
+    receiptCode: string,
+    checkoutRequestId: string
+  ) => Promise<void>;
   onConfirmPaymentReceived: (order: ProduceOrder) => Promise<void>;
+  defaultPhone?: string;
   onSendMessage: (
     order: ProduceOrder,
     text: string,
@@ -126,54 +134,56 @@ const RIDER_CHECKPOINT_PRESETS = [
 ];
 
 function StatusLabel({ status }: { status: OrderStatus }) {
+  const { orderStatusLabel } = useLanguage();
+  const label = orderStatusLabel(status);
   switch (status) {
     case 'pending':
       return (
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7A4100]">
           <Clock className="w-3.5 h-3.5" />
-          <span>Pending Confirmation</span>
+          <span>{label}</span>
         </span>
       );
     case 'confirmed':
       return (
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1B6B3A]">
           <CheckCircle2 className="w-3.5 h-3.5" />
-          <span>Confirmed</span>
+          <span>{label}</span>
         </span>
       );
     case 'packed':
       return (
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1B6B3A]">
           <Package className="w-3.5 h-3.5" />
-          <span>Packed at Farm</span>
+          <span>{label}</span>
         </span>
       );
     case 'in_transit':
       return (
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F5257]">
           <Truck className="w-3.5 h-3.5" />
-          <span>In Transit</span>
+          <span>{label}</span>
         </span>
       );
     case 'delivered':
       return (
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#14532D]">
           <CheckCircle2 className="w-3.5 h-3.5" />
-          <span>Delivered</span>
+          <span>{label}</span>
         </span>
       );
     case 'disputed':
       return (
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B42318]">
           <AlertTriangle className="w-3.5 h-3.5" />
-          <span>Disputed</span>
+          <span>{label}</span>
         </span>
       );
     case 'cancelled':
       return (
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B42318]">
           <XCircle className="w-3.5 h-3.5" />
-          <span>Cancelled</span>
+          <span>{label}</span>
         </span>
       );
   }
@@ -183,6 +193,8 @@ function getPaymentLabel(status?: PaymentStatus, method?: string): string {
   switch (status) {
     case 'paid':
       return `Paid (${method || 'Confirmed'})`;
+    case 'escrow_held':
+      return `Held in Escrow (${method || 'M-Pesa'})`;
     case 'receipt_submitted':
       return `Receipt Submitted · Pending Farmer Check`;
     case 'cod_due':
@@ -204,7 +216,9 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
   onUpdateOrderStatus,
   onUpdateLandmark,
   onSubmitPaymentReceipt,
+  onConfirmEscrowHold,
   onConfirmPaymentReceived,
+  defaultPhone = '',
   onSendMessage,
   onCoSignAgreement,
   onSubmitReturnClaim,
@@ -212,6 +226,7 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
   onOpenReturnPolicy,
 }) => {
   const { formatPrice, formatAltPrice } = useCurrency();
+  const { t } = useLanguage();
   const [filterTab, setFilterTab] = useState<'all' | 'active' | 'completed'>('all');
   const [orderSearch, setOrderSearch] = useState('');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(
@@ -230,6 +245,7 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
   const [receiptOrder, setReceiptOrder] = useState<ProduceOrder | null>(null);
   const [agreementOrder, setAgreementOrder] = useState<ProduceOrder | null>(null);
   const [crateTagsOrder, setCrateTagsOrder] = useState<ProduceOrder | null>(null);
+  const [stkModalOrder, setStkModalOrder] = useState<ProduceOrder | null>(null);
   const [returnFormState, setReturnFormState] = useState<{
     order: ProduceOrder;
     claim: OrderReturnClaim | null;
@@ -514,10 +530,10 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#DCE3DA] pb-5">
         <div>
           <p className="text-xs font-medium text-[#1B6B3A]">
-            Order Tracking, Payments &amp; Dispatch
+            {t('ordersKicker')}
           </p>
           <h1 className="mt-1 font-display text-3xl font-bold text-[#14281D] tracking-tight">
-            Orders &amp; Delivery Coordination
+            {t('ordersTitle')}
           </h1>
         </div>
 
@@ -531,15 +547,15 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
             className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#1B6B3A] bg-white text-[#1B6B3A] text-xs font-semibold hover:bg-[#EDF5F0] inline-flex items-center gap-1.5 whitespace-nowrap"
           >
             <ScanLine className="w-4 h-4" />
-            <span>Scan QR Tag</span>
+            <span>{t('scanQrTag')}</span>
           </button>
 
           <div className="inline-flex items-center gap-1 p-1 bg-[#EDF2EC] rounded-xl">
             {(
               [
-                { id: 'all', label: 'All Orders' },
-                { id: 'active', label: 'Active' },
-                { id: 'completed', label: 'Completed' },
+                { id: 'all', label: t('filterAll') },
+                { id: 'active', label: t('filterActive') },
+                { id: 'completed', label: t('filterCompleted') },
               ] as const
             ).map((tab) => (
               <button
@@ -566,7 +582,7 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
             type="search"
             value={orderSearch}
             onChange={(e) => setOrderSearch(e.target.value)}
-            placeholder="Track by order code (HL-...), receipt, or produce..."
+            placeholder={t('ordersSearchPlaceholder')}
             className="w-full min-h-[44px] pl-10 pr-4 py-2 text-xs sm:text-sm bg-white border border-[#DCE3DA] rounded-xl text-[#14281D] focus:outline-none focus:ring-2 focus:ring-[#1B6B3A]"
           />
         </div>
@@ -870,13 +886,37 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                   </div>
                 )}
 
-                {/* Mobile Money (M-Pesa / Airtel Money) Payment Settlement Panel */}
-                <div className="bg-[#F8FAF7] border border-[#DCE3DA] rounded-xl p-4 space-y-3">
+                {/* Mobile Money (M-Pesa STK Push Escrow / Airtel Money) Payment Settlement Panel */}
+                <div
+                  className={`border rounded-xl p-4 space-y-3 ${
+                    activeOrder.escrowStatus === 'held'
+                      ? 'bg-[#EDF5F0] border-[#1B6B3A]/40'
+                      : activeOrder.escrowStatus === 'refund_pending'
+                        ? 'bg-[#FEF7EC] border-[#F5D0A9]'
+                        : 'bg-[#F8FAF7] border-[#DCE3DA]'
+                  }`}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-semibold text-[#14281D]">
-                      <Smartphone className="w-4 h-4 text-[#1B6B3A]" />
+                      {activeOrder.escrowStatus === 'held' ||
+                      activeOrder.escrowStatus === 'released' ? (
+                        <ShieldCheck className="w-4 h-4 text-[#1B6B3A]" />
+                      ) : activeOrder.escrowStatus === 'refund_pending' ? (
+                        <AlertTriangle className="w-4 h-4 text-[#7A4100]" />
+                      ) : (
+                        <Smartphone className="w-4 h-4 text-[#1B6B3A]" />
+                      )}
                       <span>
-                        {getPaymentLabel(activeOrder.paymentStatus, activeOrder.paymentMethod)}
+                        {activeOrder.escrowStatus === 'held'
+                          ? t('escrowHeldTitle')
+                          : activeOrder.escrowStatus === 'released'
+                            ? t('escrowReleasedTitle')
+                            : activeOrder.escrowStatus === 'refund_pending'
+                              ? t('escrowRefundPendingTitle')
+                              : getPaymentLabel(
+                                  activeOrder.paymentStatus,
+                                  activeOrder.paymentMethod
+                                )}
                       </span>
                     </div>
                     {activeOrder.paymentReference && (
@@ -886,90 +926,121 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                     )}
                   </div>
 
-                  {isMobileMoneyOrder && activeOrder.paymentStatus !== 'paid' && !isTerminal && (
-                    <div className="space-y-2.5 text-xs text-[#35473D]">
-                      <p>
-                        {activeOrder.paymentMethod === 'Airtel Money' ? (
-                          <>
-                            Pay via <strong>Airtel Money</strong> Merchant{' '}
-                            <span className="font-mono font-semibold">{MOBILE_MONEY_CHANNELS.airtel.merchantCode}</span> · Account{' '}
-                            <span className="font-mono font-semibold">{activeOrder.orderCode}</span>
-                          </>
-                        ) : (
-                          <>
-                            Pay via <strong>M-Pesa</strong> Paybill{' '}
-                            <span className="font-mono font-semibold">{MOBILE_MONEY_CHANNELS.mpesa.paybill}</span> · Account{' '}
-                            <span className="font-mono font-semibold">{activeOrder.orderCode}</span>
-                          </>
-                        )}
-                        {activeOrder.payerHint ? ` (Phone ${activeOrder.payerHint})` : ''}.
-                      </p>
-
-                      {!activeOrder.isOfflineQueued && isOnline && isBuyer && (
-                        <div className="flex flex-col sm:flex-row gap-2">
-                          <input
-                            type="text"
-                            value={receiptDraft}
-                            onChange={(e) => setReceiptDraft(e.target.value.toUpperCase())}
-                            maxLength={BLUEPRINT_LIMITS.maxPaymentRefLength}
-                            placeholder="Enter M-Pesa / Airtel receipt code (e.g. SJK84LM29P)"
-                            className="flex-1 min-h-[40px] px-3 py-1.5 font-mono uppercase bg-white border border-[#DCE3DA] rounded-lg text-[#14281D]"
-                          />
-                          <button
-                            type="button"
-                            disabled={updatingStatus || receiptDraft.trim().length < 4}
-                            onClick={async () => {
-                              setUpdatingStatus(true);
-                              try {
-                                await onSubmitPaymentReceipt(activeOrder, receiptDraft.trim());
-                              } finally {
-                                setUpdatingStatus(false);
-                              }
-                            }}
-                            className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-[#1B6B3A] text-white font-semibold hover:bg-[#14532D] disabled:opacity-50 whitespace-nowrap"
-                          >
-                            Submit Receipt
-                          </button>
-                          <a
-                            href={`tel:${
-                              activeOrder.paymentMethod === 'Airtel Money'
-                                ? encodeURIComponent(MOBILE_MONEY_CHANNELS.airtel.ussd)
-                                : encodeURIComponent(MOBILE_MONEY_CHANNELS.mpesa.ussd)
-                            }`}
-                            className="min-h-[40px] px-3 py-1.5 rounded-lg border border-[#DCE3DA] bg-white text-[#14281D] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
-                          >
-                            <PhoneCall className="w-3.5 h-3.5 text-[#1B6B3A]" />
-                            <span>
-                              Dial{' '}
-                              {activeOrder.paymentMethod === 'Airtel Money'
-                                ? MOBILE_MONEY_CHANNELS.airtel.ussd
-                                : MOBILE_MONEY_CHANNELS.mpesa.ussd}
-                            </span>
-                          </a>
-                        </div>
-                      )}
-
-                      {!activeOrder.isOfflineQueued && isOnline && isFarmer && (
-                        <div>
-                          <button
-                            type="button"
-                            disabled={updatingStatus}
-                            onClick={async () => {
-                              setUpdatingStatus(true);
-                              try {
-                                await onConfirmPaymentReceived(activeOrder);
-                              } finally {
-                                setUpdatingStatus(false);
-                              }
-                            }}
-                            className="min-h-[40px] px-4 py-1.5 rounded-lg bg-[#14281D] text-white font-semibold hover:bg-[#1B6B3A]"
-                          >
-                            Confirm {activeOrder.paymentMethod} Payment Received
-                          </button>
-                        </div>
-                      )}
-                    </div>
+                  {activeOrder.escrowStatus === 'held' && (
+                    <p className="text-xs text-[#14532D] leading-relaxed">
+                      {t('escrowHeldDesc')}
+                    </p>
                   )}
+
+                  {activeOrder.escrowStatus === 'refund_pending' && (
+                    <p className="text-xs text-[#7A4100] leading-relaxed">
+                      A claim or dispute was raised on this order. Escrow payout is paused until both sides agree on a resolution.
+                    </p>
+                  )}
+
+                  {isMobileMoneyOrder &&
+                    activeOrder.paymentStatus !== 'paid' &&
+                    activeOrder.escrowStatus !== 'held' &&
+                    activeOrder.escrowStatus !== 'released' &&
+                    activeOrder.escrowStatus !== 'refund_pending' &&
+                    !isTerminal && (
+                      <div className="space-y-3 text-xs text-[#35473D]">
+                        {!activeOrder.isOfflineQueued &&
+                          isOnline &&
+                          isBuyer &&
+                          onConfirmEscrowHold && (
+                            <button
+                              type="button"
+                              onClick={() => setStkModalOrder(activeOrder)}
+                              className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl bg-[#1B6B3A] text-white text-xs font-semibold hover:bg-[#14532D] inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                            >
+                              <ShieldCheck className="w-4 h-4 shrink-0" />
+                              <span>{t('payWithStkBtn')}</span>
+                            </button>
+                          )}
+
+                        <p>
+                          {activeOrder.paymentMethod === 'Airtel Money' ? (
+                            <>
+                              Pay via <strong>Airtel Money</strong> Merchant{' '}
+                              <span className="font-mono font-semibold">{MOBILE_MONEY_CHANNELS.airtel.merchantCode}</span> · Account{' '}
+                              <span className="font-mono font-semibold">{activeOrder.orderCode}</span>
+                            </>
+                          ) : (
+                            <>
+                              Or pay manually via <strong>M-Pesa</strong> Paybill{' '}
+                              <span className="font-mono font-semibold">{MOBILE_MONEY_CHANNELS.mpesa.paybill}</span> · Account{' '}
+                              <span className="font-mono font-semibold">{activeOrder.orderCode}</span>
+                            </>
+                          )}
+                          {activeOrder.payerHint ? ` (Phone ${activeOrder.payerHint})` : ''}.
+                        </p>
+
+                        {!activeOrder.isOfflineQueued && isOnline && isBuyer && (
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <input
+                              type="text"
+                              value={receiptDraft}
+                              onChange={(e) => setReceiptDraft(e.target.value.toUpperCase())}
+                              maxLength={BLUEPRINT_LIMITS.maxPaymentRefLength}
+                              placeholder="Enter M-Pesa / Airtel receipt code (e.g. SJK84LM29P)"
+                              className="flex-1 min-h-[40px] px-3 py-1.5 font-mono uppercase bg-white border border-[#DCE3DA] rounded-lg text-[#14281D]"
+                            />
+                            <button
+                              type="button"
+                              disabled={updatingStatus || receiptDraft.trim().length < 4}
+                              onClick={async () => {
+                                setUpdatingStatus(true);
+                                try {
+                                  await onSubmitPaymentReceipt(activeOrder, receiptDraft.trim());
+                                } finally {
+                                  setUpdatingStatus(false);
+                                }
+                              }}
+                              className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-[#14281D] text-white font-semibold hover:bg-[#1B6B3A] disabled:opacity-50 whitespace-nowrap"
+                            >
+                              Submit Receipt
+                            </button>
+                            <a
+                              href={`tel:${
+                                activeOrder.paymentMethod === 'Airtel Money'
+                                  ? encodeURIComponent(MOBILE_MONEY_CHANNELS.airtel.ussd)
+                                  : encodeURIComponent(MOBILE_MONEY_CHANNELS.mpesa.ussd)
+                              }`}
+                              className="min-h-[40px] px-3 py-1.5 rounded-lg border border-[#DCE3DA] bg-white text-[#14281D] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                            >
+                              <PhoneCall className="w-3.5 h-3.5 text-[#1B6B3A]" />
+                              <span>
+                                Dial{' '}
+                                {activeOrder.paymentMethod === 'Airtel Money'
+                                  ? MOBILE_MONEY_CHANNELS.airtel.ussd
+                                  : MOBILE_MONEY_CHANNELS.mpesa.ussd}
+                              </span>
+                            </a>
+                          </div>
+                        )}
+
+                        {!activeOrder.isOfflineQueued && isOnline && isFarmer && (
+                          <div>
+                            <button
+                              type="button"
+                              disabled={updatingStatus}
+                              onClick={async () => {
+                                setUpdatingStatus(true);
+                                try {
+                                  await onConfirmPaymentReceived(activeOrder);
+                                } finally {
+                                  setUpdatingStatus(false);
+                                }
+                              }}
+                              className="min-h-[40px] px-4 py-1.5 rounded-lg bg-[#14281D] text-white font-semibold hover:bg-[#1B6B3A]"
+                            >
+                              Confirm {activeOrder.paymentMethod} Payment Received
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                 </div>
 
                 {/* Delivery Controls */}
@@ -1083,7 +1154,9 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                             className="min-h-[40px] px-4 py-1.5 rounded-lg bg-[#1B6B3A] text-white text-xs font-semibold hover:bg-[#14532D] disabled:bg-[#9BA89E] disabled:cursor-not-allowed whitespace-nowrap"
                           >
                             {activeOrder.handoverPinHash
-                              ? 'Verify PIN & Mark Delivered'
+                              ? activeOrder.escrowStatus === 'held'
+                                ? t('verifyReleaseBtn')
+                                : 'Verify PIN & Mark Delivered'
                               : 'Mark Delivered'}
                           </button>
                         </div>
@@ -1136,7 +1209,9 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
                             }}
                             className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#1B6B3A] text-white text-xs font-semibold hover:bg-[#14532D] whitespace-nowrap"
                           >
-                            Confirm Received
+                            {activeOrder.escrowStatus === 'held'
+                              ? t('confirmReleaseBtn')
+                              : 'Confirm Received'}
                           </button>
 
                           {activeOrder.status !== 'pending' &&
@@ -1650,6 +1725,17 @@ export const OrdersAndChatView: React.FC<OrdersAndChatViewProps> = ({
           onClose={() => setReturnFormState(null)}
         />
       )}
+
+      <MpesaStkPushModal
+        order={stkModalOrder}
+        defaultPhone={defaultPhone}
+        onClose={() => setStkModalOrder(null)}
+        onEscrowConfirmed={async (order, receiptCode, checkoutRequestId) => {
+          if (onConfirmEscrowHold) {
+            await onConfirmEscrowHold(order, receiptCode, checkoutRequestId);
+          }
+        }}
+      />
     </section>
   );
 };

@@ -306,7 +306,17 @@
         },
         "paymentStatus": {
           "type": "string",
-          "enum": ["awaiting_payment", "receipt_submitted", "paid", "cod_due"]
+          "enum": ["awaiting_payment", "receipt_submitted", "escrow_held", "paid", "cod_due"]
+        },
+        "escrowStatus": {
+          "type": "string",
+          "enum": ["none", "held", "released", "refund_pending", "refunded"]
+        },
+        "mpesaCheckoutRequestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "paymentReference": {
           "type": "string",

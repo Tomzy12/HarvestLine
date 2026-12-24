@@ -26,6 +26,7 @@ import {
   type MarketHubKey,
 } from '../data/marketBenchmarks';
 import { useCurrency } from '../context/CurrencyContext';
+import { useLanguage } from '../context/LanguageContext';
 import { convertUsdToCurrency, USD_TO_KES_RATE } from '../utils/currency';
 import { triggerBlobDownload } from '../utils/receiptPdf';
 
@@ -317,6 +318,7 @@ export const MarketDataView: React.FC<MarketDataViewProps> = ({
   onOpenSellDesk,
 }) => {
   const { currency, formatPrice, formatAltPrice } = useCurrency();
+  const { t, categoryLabel } = useLanguage();
 
   const [selectedHub, setSelectedHub] = useState<MarketHubKey>('all');
   const [selectedCategory, setSelectedCategory] = useState<'All' | ProduceCategory>('All');
@@ -445,13 +447,13 @@ export const MarketDataView: React.FC<MarketDataViewProps> = ({
       <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
         <div className="space-y-2 max-w-2xl">
           <p className="text-xs font-semibold text-[#1B6B3A]">
-            Live Farm Listings · Kenya Wholesale Reference Benchmarks
+            {t('pricesKicker')}
           </p>
           <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#14281D] leading-tight tracking-tight text-balance">
-            Market Prices &amp; Regional Trends
+            {t('pricesTitle')}
           </h1>
           <p className="text-sm sm:text-base text-[#4B5B51] leading-relaxed">
-            Compare live asking prices on HarvestLine against weekly wholesale reference bands across six Kenyan aggregation hubs. Farmers price competitively; buyers spot fair value before placing an order.
+            {t('pricesSubtitle')}
           </p>
         </div>
 
@@ -893,7 +895,7 @@ export const MarketDataView: React.FC<MarketDataViewProps> = ({
                     : 'bg-white border border-[#DCE3DA] text-[#35473D] hover:bg-[#F1F5EF]'
                 }`}
               >
-                {cat}
+                {categoryLabel(cat)}
               </button>
             ))}
           </div>
